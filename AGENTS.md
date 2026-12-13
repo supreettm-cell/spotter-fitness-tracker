@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Spotter rules
+- Signed-in pages live under src/routes/_authenticated/ (client-only gate redirecting to /auth); why: session lives in browser storage.
+- App data is read/written from the browser Supabase client with RLS (user_id = auth.uid()); why: simple per-user CRUD needs no server functions.
+- App tables store user_id as plain uuid defaulting to auth.uid(), no FK to auth.users; why: platform rule for app tables.
+- "Today" means since local midnight (src/lib/day.ts); why: matches what the student sees on their phone.

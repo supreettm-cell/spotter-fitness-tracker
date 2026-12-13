@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797143815955,
+      "tag": "0000_create_spotter_tables",
+      "breakpoints": true
+    }
+  ]
+}

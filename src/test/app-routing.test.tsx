@@ -14,4 +14,12 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("serves /log from the public app layout with no authenticated parent", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    const matches = router.matchRoutes("/log");
+
+    expect(matches.map((match) => match.routeId)).toEqual([rootRouteId, "/_app", "/_app/log"]);
+  });
 });

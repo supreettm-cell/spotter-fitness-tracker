@@ -10,20 +10,20 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AppRouteRouteImport } from './routes/_app/route'
 import { Route as AuthRouteImport } from './routes/auth'
-import { Route as AuthenticatedDietRouteImport } from './routes/_authenticated/diet'
-import { Route as AuthenticatedLogRouteImport } from './routes/_authenticated/log'
-import { Route as AuthenticatedPlanRouteImport } from './routes/_authenticated/plan'
-import { Route as AuthenticatedProgressRouteImport } from './routes/_authenticated/progress'
+import { Route as AppDietRouteImport } from './routes/_app/diet'
+import { Route as AppLogRouteImport } from './routes/_app/log'
+import { Route as AppPlanRouteImport } from './routes/_app/plan'
+import { Route as AppProgressRouteImport } from './routes/_app/progress'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
-  id: '/_authenticated',
+const AppRouteRoute = AppRouteRouteImport.update({
+  id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -31,52 +31,52 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedDietRoute = AuthenticatedDietRouteImport.update({
+const AppDietRoute = AppDietRouteImport.update({
   id: '/diet',
   path: '/diet',
-  getParentRoute: () => AuthenticatedRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AuthenticatedLogRoute = AuthenticatedLogRouteImport.update({
+const AppLogRoute = AppLogRouteImport.update({
   id: '/log',
   path: '/log',
-  getParentRoute: () => AuthenticatedRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AuthenticatedPlanRoute = AuthenticatedPlanRouteImport.update({
+const AppPlanRoute = AppPlanRouteImport.update({
   id: '/plan',
   path: '/plan',
-  getParentRoute: () => AuthenticatedRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
-const AuthenticatedProgressRoute = AuthenticatedProgressRouteImport.update({
+const AppProgressRoute = AppProgressRouteImport.update({
   id: '/progress',
   path: '/progress',
-  getParentRoute: () => AuthenticatedRouteRoute,
+  getParentRoute: () => AppRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/diet': typeof AuthenticatedDietRoute
-  '/log': typeof AuthenticatedLogRoute
-  '/plan': typeof AuthenticatedPlanRoute
-  '/progress': typeof AuthenticatedProgressRoute
+  '/diet': typeof AppDietRoute
+  '/log': typeof AppLogRoute
+  '/plan': typeof AppPlanRoute
+  '/progress': typeof AppProgressRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/diet': typeof AuthenticatedDietRoute
-  '/log': typeof AuthenticatedLogRoute
-  '/plan': typeof AuthenticatedPlanRoute
-  '/progress': typeof AuthenticatedProgressRoute
+  '/diet': typeof AppDietRoute
+  '/log': typeof AppLogRoute
+  '/plan': typeof AppPlanRoute
+  '/progress': typeof AppProgressRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/_app': typeof AppRouteRouteWithChildren
   '/auth': typeof AuthRoute
-  '/_authenticated/diet': typeof AuthenticatedDietRoute
-  '/_authenticated/log': typeof AuthenticatedLogRoute
-  '/_authenticated/plan': typeof AuthenticatedPlanRoute
-  '/_authenticated/progress': typeof AuthenticatedProgressRoute
+  '/_app/diet': typeof AppDietRoute
+  '/_app/log': typeof AppLogRoute
+  '/_app/plan': typeof AppPlanRoute
+  '/_app/progress': typeof AppProgressRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -86,17 +86,17 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/_authenticated'
+    | '/_app'
     | '/auth'
-    | '/_authenticated/diet'
-    | '/_authenticated/log'
-    | '/_authenticated/plan'
-    | '/_authenticated/progress'
+    | '/_app/diet'
+    | '/_app/log'
+    | '/_app/plan'
+    | '/_app/progress'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AppRouteRoute: typeof AppRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
 }
 
@@ -109,11 +109,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated': {
-      id: '/_authenticated'
+    '/_app': {
+      id: '/_app'
       path: ''
       fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      preLoaderRoute: typeof AppRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -123,57 +123,58 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/diet': {
-      id: '/_authenticated/diet'
+    '/_app/diet': {
+      id: '/_app/diet'
       path: '/diet'
       fullPath: '/diet'
-      preLoaderRoute: typeof AuthenticatedDietRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      preLoaderRoute: typeof AppDietRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_authenticated/log': {
-      id: '/_authenticated/log'
+    '/_app/log': {
+      id: '/_app/log'
       path: '/log'
       fullPath: '/log'
-      preLoaderRoute: typeof AuthenticatedLogRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      preLoaderRoute: typeof AppLogRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_authenticated/plan': {
-      id: '/_authenticated/plan'
+    '/_app/plan': {
+      id: '/_app/plan'
       path: '/plan'
       fullPath: '/plan'
-      preLoaderRoute: typeof AuthenticatedPlanRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      preLoaderRoute: typeof AppPlanRouteImport
+      parentRoute: typeof AppRouteRoute
     }
-    '/_authenticated/progress': {
-      id: '/_authenticated/progress'
+    '/_app/progress': {
+      id: '/_app/progress'
       path: '/progress'
       fullPath: '/progress'
-      preLoaderRoute: typeof AuthenticatedProgressRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      preLoaderRoute: typeof AppProgressRouteImport
+      parentRoute: typeof AppRouteRoute
     }
   }
 }
 
-interface AuthenticatedRouteRouteChildren {
-  AuthenticatedDietRoute: typeof AuthenticatedDietRoute
-  AuthenticatedLogRoute: typeof AuthenticatedLogRoute
-  AuthenticatedPlanRoute: typeof AuthenticatedPlanRoute
-  AuthenticatedProgressRoute: typeof AuthenticatedProgressRoute
+interface AppRouteRouteChildren {
+  AppDietRoute: typeof AppDietRoute
+  AppLogRoute: typeof AppLogRoute
+  AppPlanRoute: typeof AppPlanRoute
+  AppProgressRoute: typeof AppProgressRoute
 }
 
-const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedDietRoute: AuthenticatedDietRoute,
-  AuthenticatedLogRoute: AuthenticatedLogRoute,
-  AuthenticatedPlanRoute: AuthenticatedPlanRoute,
-  AuthenticatedProgressRoute: AuthenticatedProgressRoute,
+const AppRouteRouteChildren: AppRouteRouteChildren = {
+  AppDietRoute: AppDietRoute,
+  AppLogRoute: AppLogRoute,
+  AppPlanRoute: AppPlanRoute,
+  AppProgressRoute: AppProgressRoute,
 }
 
-const AuthenticatedRouteRouteWithChildren =
-  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
+  AppRouteRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AppRouteRoute: AppRouteRouteWithChildren,
   AuthRoute: AuthRoute,
 }
 export const routeTree = rootRouteImport

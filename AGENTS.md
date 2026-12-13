@@ -30,7 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Spotter rules
-- Signed-in pages live under src/routes/_authenticated/ (client-only gate redirecting to /auth); why: session lives in browser storage.
-- App data is read/written from the browser Supabase client with RLS (user_id = auth.uid()); why: simple per-user CRUD needs no server functions.
+- Tracker pages are public under src/routes/_app/, and / redirects to /log without an auth gate; why: guest tracking must start immediately.
+- Cloud data uses the browser Supabase client with RLS for anonymous or email sessions; when anonymous auth is unavailable, src/lib/tracker-store.ts persists the same operations in localStorage; why: immediate tracking must work in either mode.
 - App tables store user_id as plain uuid defaulting to auth.uid(), no FK to auth.users; why: platform rule for app tables.
 - "Today" means since local midnight (src/lib/day.ts); why: matches what the student sees on their phone.

@@ -34,3 +34,4 @@ use the editor.
 - Cloud data uses the browser Supabase client with RLS for anonymous or email sessions; when anonymous auth is unavailable, src/lib/tracker-store.ts persists the same operations in localStorage; why: immediate tracking must work in either mode.
 - App tables store user_id as plain uuid defaulting to auth.uid(), no FK to auth.users; why: platform rule for app tables.
 - "Today" means since local midnight (src/lib/day.ts); why: matches what the student sees on their phone.
+- Workout logging saves one row per set (sets = 1) in workouts; older rows with sets > 1 are expanded via src/lib/workout-log.ts expandSets; why: no extra workout tables allowed.

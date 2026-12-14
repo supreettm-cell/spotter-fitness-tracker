@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       meals: {
         Row: {
+          calories: number
           created_at: string
           id: string
           meal_name: string
@@ -24,6 +25,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          calories?: number
           created_at?: string
           id?: string
           meal_name: string
@@ -31,6 +33,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          calories?: number
           created_at?: string
           id?: string
           meal_name?: string

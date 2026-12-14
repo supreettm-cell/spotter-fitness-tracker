@@ -8,6 +8,13 @@
       "when": 1797143815955,
       "tag": "0000_create_spotter_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797244578641,
+      "tag": "0001_add_meal_calories",
+      "breakpoints": true
     }
   ]
 }

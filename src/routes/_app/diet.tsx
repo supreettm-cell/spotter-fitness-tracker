@@ -38,6 +38,7 @@ export const Route = createFileRoute("/_app/diet")({
 const mealSchema = z.object({
   meal_name: z.string().trim().min(1, "Add a meal name").max(80),
   protein_grams: z.coerce.number().int().min(0, "Protein can't be negative").max(500),
+  calories: z.coerce.number().int().min(0, "Calories can't be negative").max(10000),
 });
 const goalSchema = z.coerce.number().int().min(1, "Goal must be at least 1g").max(1000, "That's a lot of protein");
 
@@ -49,7 +50,7 @@ function DietPage() {
   const scope = user?.id ?? "device";
   const mealsKey = ["meals", "today", mode, scope] as const;
   const settingsKey = ["user_settings", mode, scope] as const;
-  const [meal, setMeal] = useState({ meal_name: "", protein_grams: "" });
+  const [meal, setMeal] = useState({ meal_name: "", protein_grams: "", calories: "" });
   const [goalInput, setGoalInput] = useState("");
 
   const settings = useQuery({
@@ -80,7 +81,7 @@ function DietPage() {
   const addMealMutation = useMutation({
     mutationFn: (input: z.infer<typeof mealSchema>) => addMeal(mode, input),
     onSuccess: () => {
-      setMeal({ meal_name: "", protein_grams: "" });
+      setMeal({ meal_name: "", protein_grams: "", calories: "" });
       toast.success("Meal added 🍗");
       void qc.invalidateQueries({ queryKey: mealsKey });
     },
@@ -117,6 +118,7 @@ function DietPage() {
 
   const goal = settings.data ?? DEFAULT_PROTEIN_GOAL;
   const total = (meals.data ?? []).reduce((sum, item) => sum + item.protein_grams, 0);
+  const totalCalories = (meals.data ?? []).reduce((sum, item) => sum + (item.calories ?? 0), 0);
   const pct = goalPercent(total, goal);
   const left = Math.max(0, goal - total);
 
@@ -144,6 +146,9 @@ function DietPage() {
                 {left === 0 ? "Goal smashed! 🔥" : `${left}g to go`}
               </p>
             </div>
+            <p className="text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">{totalCalories}</span> kcal today
+            </p>
             <Progress value={pct} aria-label="Protein progress" className="h-4 bg-muted" />
           </>
         )}
@@ -161,7 +166,7 @@ function DietPage() {
       </section>
 
       <form onSubmit={onAddMeal} className="space-y-4 rounded-3xl bg-card p-5">
-        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
+        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3">
           <div className="space-y-2">
             <Label htmlFor="meal">Meal</Label>
             <Input id="meal" placeholder="Chicken bowl" value={meal.meal_name} onChange={(event) => setMeal({ ...meal, meal_name: event.target.value })} className="h-12 rounded-xl" />
@@ -169,6 +174,10 @@ function DietPage() {
           <div className="space-y-2">
             <Label htmlFor="protein">Protein (g)</Label>
             <Input id="protein" type="number" inputMode="numeric" placeholder="40" value={meal.protein_grams} onChange={(event) => setMeal({ ...meal, protein_grams: event.target.value })} className="h-12 rounded-xl" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="calories">kcal</Label>
+            <Input id="calories" type="number" inputMode="numeric" placeholder="500" value={meal.calories} onChange={(event) => setMeal({ ...meal, calories: event.target.value })} className="h-12 rounded-xl" />
           </div>
         </div>
         <Button type="submit" disabled={!ready || addMealMutation.isPending} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
@@ -185,9 +194,10 @@ function DietPage() {
         ) : (
           <ul className="space-y-2">
             {meals.data.map((item) => (
-              <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-2xl bg-card p-4">
+              <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-3 rounded-2xl bg-card p-4">
                 <p className="truncate font-semibold">{item.meal_name}</p>
                 <span className="shrink-0 rounded-full bg-accent px-3 py-1 text-sm font-bold text-accent-foreground">{item.protein_grams}g</span>
+                <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-sm font-semibold text-muted-foreground">{item.calories ?? 0} kcal</span>
                 <Button
                   variant="ghost"
                   size="icon"

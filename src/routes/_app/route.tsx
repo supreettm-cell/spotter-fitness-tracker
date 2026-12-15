@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, Drumstick, Dumbbell, LineChart, LogIn, LogOut, Zap } from "lucide-react";
+import { CalendarCheck, CheckCircle2, Drumstick, Dumbbell, LineChart, LogIn, LogOut, MessageSquare, X, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -53,7 +53,19 @@ function AppLayout() {
   const configuredPhone =
     loaderData?.linqPhoneNumber ?? import.meta.env["VITE_LINQ_PHONE_NUMBER"] ?? null;
   const smsHref = buildSmsStartHref(configuredPhone);
-  const [showSmsFallback, setShowSmsFallback] = useState(false);
+  const [showSmsPanel, setShowSmsPanel] = useState(false);
+  const [smsConnected, setSmsConnected] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("spotter_sms_connected") === "1";
+  });
+
+  function markSmsConnected() {
+    setSmsConnected(true);
+    setShowSmsPanel(false);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("spotter_sms_connected", "1");
+    }
+  }
 
   async function handleSignOut() {
     await queryClient.cancelQueries();
@@ -76,29 +88,25 @@ function AppLayout() {
           <span className="font-display text-lg font-bold">Spotter</span>
         </Link>
         <div className="flex items-center gap-2">
-          {smsHref ? (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-8 rounded-full border-primary/20 px-3 text-xs font-bold hover:border-primary/50"
+          {smsConnected ? (
+            <span
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 text-xs font-semibold text-primary"
+              title="SMS workout logging connected"
             >
-              <a href={smsHref}>Text START</a>
-            </Button>
+              <CheckCircle2 className="size-3.5" />
+              <span className="hidden sm:inline">SMS active</span>
+            </span>
           ) : (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => {
-                setShowSmsFallback((prev) => !prev);
-                toast.info(SMS_FALLBACK_TEXT);
-              }}
-              title={SMS_FALLBACK_TEXT}
-              aria-label="Text START (SMS number not configured)"
-              className="h-8 rounded-full border-primary/20 px-3 text-xs font-bold hover:border-primary/50"
+              onClick={() => setShowSmsPanel((prev) => !prev)}
+              aria-expanded={showSmsPanel}
+              className="h-8 gap-1.5 rounded-full border-primary/25 px-3 text-xs font-bold hover:border-primary/50"
             >
-              Text START
+              <MessageSquare className="size-3.5 text-primary" />
+              Enable text logging
             </Button>
           )}
           <HeaderRestTimer />
@@ -122,13 +130,55 @@ function AppLayout() {
       </header>
 
       <main className="flex-1 px-4 pb-28 pt-4">
-        {!smsHref && showSmsFallback && (
-          <p
+        {showSmsPanel && !smsConnected && (
+          <section
             role="status"
-            className="mb-4 rounded-2xl border border-primary/20 bg-card px-4 py-3 text-sm text-muted-foreground"
+            aria-label="SMS workout logging setup"
+            className="mb-4 rounded-2xl border border-primary/25 bg-card p-4 text-sm shadow-sm animate-in fade-in slide-in-from-top-1 duration-150"
           >
-            {SMS_FALLBACK_TEXT}
-          </p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <p className="font-display text-sm font-bold text-foreground">
+                  Connect SMS workout logging
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Send <span className="font-bold text-foreground">START</span> via text message to
+                  link your phone and log sets by SMS.
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground/90">
+                  {smsHref
+                    ? "Note: SMS logging runs on a Linq sandbox and only supports approved test numbers — not every phone number is supported."
+                    : SMS_FALLBACK_TEXT}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSmsPanel(false)}
+                aria-label="Dismiss SMS setup"
+                className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            {smsHref && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button asChild size="sm" className="h-8 rounded-xl px-3 text-xs font-bold">
+                  <a href={smsHref} onClick={markSmsConnected}>
+                    Send START via SMS
+                  </a>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={markSmsConnected}
+                  className="h-8 rounded-xl px-3 text-xs text-muted-foreground"
+                >
+                  I've already sent START
+                </Button>
+              </div>
+            )}
+          </section>
         )}
         {storageMode === "local" && (
           <p className="mb-4 rounded-2xl bg-card px-4 py-3 text-sm text-muted-foreground">
@@ -144,7 +194,7 @@ function AppLayout() {
             <li key={to}>
               <Link
                 to={to}
-                className="flex flex-col items-center gap-1 py-3 text-xs font-semibold text-muted-foreground transition-colors"
+                className="flex flex-col items-center gap-1 py-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
                 activeProps={{ className: "text-primary" }}
               >
                 <Icon className="size-5" />

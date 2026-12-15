@@ -165,15 +165,42 @@ function LogPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {[...byExercise.entries()].map(([name, list]) => (
-            <button key={name} type="button" onClick={() => setScreen({ kind: "logger", exercise: name })} className="block w-full rounded-2xl bg-card p-4 text-left">
-              <p className="font-semibold">{name}</p>
-              <p className="text-sm text-muted-foreground">
-                {expandSets(list).map((s) => `${s.weight_kg} kg × ${s.reps}`).join(" · ")}
-              </p>
-            </button>
-          ))}
-          <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
+          {[...byExercise.entries()].map(([name, list]) => {
+            const sets = expandSets(list);
+            return (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setScreen({ kind: "logger", exercise: name })}
+                className="group block w-full rounded-2xl border border-border/80 bg-card p-4 text-left transition-all duration-150 hover:border-primary/40 hover:bg-card/90 active:scale-[0.99]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-display text-base font-semibold tracking-tight text-foreground">
+                    {name}
+                  </p>
+                  <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-bold text-primary tabular-nums">
+                    {sets.length} {sets.length === 1 ? "set" : "sets"}
+                  </span>
+                </div>
+                <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
+                  {sets.map((s, idx) => (
+                    <div
+                      key={`${s.id}-${idx}`}
+                      className="flex items-center justify-between rounded-xl bg-background/50 px-3 py-1.5 text-sm"
+                    >
+                      <span className="text-xs font-semibold tracking-wide text-muted-foreground">
+                        Set {idx + 1}
+                      </span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {s.weight_kg} kg × {s.reps}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </button>
+            );
+          })}
+          <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow transition-transform active:scale-[0.99]">
             <Plus className="size-5" /> Add exercise
           </Button>
         </div>

@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { Dumbbell, Plus, Trash2 } from "lucide-react";
+import { Dumbbell, Plus, Timer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,48 @@ const workoutSchema = z.object({
   weight_kg: z.coerce.number().min(0, "Weight can't be negative").max(1000),
 });
 
+const REST_PRESETS = [30, 60, 90, 120, 180] as const;
+const DEFAULT_REST_SECONDS = 90;
+const REST_DURATION_STORAGE_KEY = "spotter:rest_duration_seconds";
+
+function getInitialRestDuration(): number {
+  try {
+    const saved = sessionStorage.getItem(REST_DURATION_STORAGE_KEY);
+    if (saved) {
+      const parsed = Number(saved);
+      if (REST_PRESETS.includes(parsed as (typeof REST_PRESETS)[number])) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore sessionStorage errors in restricted environments
+  }
+  return DEFAULT_REST_SECONDS;
+}
+
+function sanitizeWholeNumber(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.replace(/^0+(?=\d)/, "");
+}
+
+function sanitizeDecimal(raw: string): string {
+  let cleaned = raw.replace(/[^0-9.]/g, "");
+  const dotIndex = cleaned.indexOf(".");
+  if (dotIndex !== -1) {
+    cleaned = cleaned.slice(0, dotIndex + 1) + cleaned.slice(dotIndex + 1).replace(/\./g, "");
+  }
+  if (!cleaned) return "";
+  return cleaned.replace(/^0+(?=\d)/, "");
+}
+
+function formatRestTime(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function LogPage() {
   const qc = useQueryClient();
   const { status, storageMode, user } = useTrackerSession();
@@ -40,6 +82,63 @@ function LogPage() {
   const mode = storageMode ?? "local";
   const workoutsKey = ["workouts", "today", mode, user?.id ?? "device"] as const;
   const [form, setForm] = useState({ exercise_name: "", sets: "", reps: "", weight_kg: "" });
+  const [restDuration, setRestDuration] = useState<number>(getInitialRestDuration);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const endTimeRef = useRef<number | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  function clearTimerInterval() {
+    if (intervalRef.current !== null) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  }
+
+  function stopRestTimer() {
+    clearTimerInterval();
+    endTimeRef.current = null;
+    setRemainingSeconds(null);
+  }
+
+  function startRestTimer(durationSeconds: number) {
+    clearTimerInterval();
+    const endTime = Date.now() + durationSeconds * 1000;
+    endTimeRef.current = endTime;
+    setRemainingSeconds(durationSeconds);
+
+    intervalRef.current = setInterval(() => {
+      if (endTimeRef.current === null) return;
+      const nextRemaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+      if (nextRemaining <= 0) {
+        clearTimerInterval();
+        endTimeRef.current = null;
+        setRemainingSeconds(null);
+        toast.success("Rest complete — next set!");
+        return;
+      }
+      setRemainingSeconds((prev) => (prev === nextRemaining ? prev : nextRemaining));
+    }, 250);
+  }
+
+  function addThirtySeconds() {
+    if (endTimeRef.current === null) return;
+    endTimeRef.current += 30_000;
+    const nextRemaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+    setRemainingSeconds(nextRemaining);
+  }
+
+  function selectRestDuration(seconds: number) {
+    setRestDuration(seconds);
+    try {
+      sessionStorage.setItem(REST_DURATION_STORAGE_KEY, String(seconds));
+    } catch {
+      // Ignore sessionStorage errors in restricted environments
+    }
+  }
+
+  useEffect(() => {
+    return () => clearTimerInterval();
+  }, []);
 
   const { data, isLoading } = useQuery({
     queryKey: workoutsKey,
@@ -52,6 +151,7 @@ function LogPage() {
     onSuccess: () => {
       setForm({ exercise_name: "", sets: "", reps: "", weight_kg: "" });
       toast.success("Set logged 💪");
+      startRestTimer(restDuration);
       void qc.invalidateQueries({ queryKey: workoutsKey });
     },
     onError: (error) => toast.error(error.message),
@@ -93,21 +193,23 @@ function LogPage() {
           />
         </div>
         <div className="grid grid-cols-3 gap-3">
-          {([
-            ["sets", "Sets", "3"],
-            ["reps", "Reps", "10"],
-            ["weight_kg", "Weight (kg)", "60"],
-          ] as const).map(([key, label, placeholder]) => (
+          {(
+            [
+              ["sets", "Sets", "3", "numeric", sanitizeWholeNumber],
+              ["reps", "Reps", "10", "numeric", sanitizeWholeNumber],
+              ["weight_kg", "Weight (kg)", "60", "decimal", sanitizeDecimal],
+            ] as const
+          ).map(([key, label, placeholder, inputMode, sanitize]) => (
             <div key={key} className="space-y-2">
               <Label htmlFor={key}>{label}</Label>
               <Input
                 id={key}
-                type="number"
-                inputMode="decimal"
-                step={key === "weight_kg" ? "0.5" : "1"}
+                type="text"
+                inputMode={inputMode}
+                pattern={inputMode === "numeric" ? "[0-9]*" : "[0-9]*\\.?[0-9]*"}
                 placeholder={placeholder}
                 value={form[key]}
-                onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+                onChange={(event) => setForm({ ...form, [key]: sanitize(event.target.value) })}
                 className="h-12 rounded-xl"
               />
             </div>
@@ -118,24 +220,100 @@ function LogPage() {
           disabled={!ready || add.isPending}
           className="h-12 w-full rounded-xl text-base font-bold shadow-glow"
         >
-          {add.isPending ? <Spinner className="size-5 text-primary-foreground" /> : <><Plus className="size-5" /> Add workout</>}
+          {add.isPending ? (
+            <Spinner className="size-5 text-primary-foreground" />
+          ) : (
+            <>
+              <Plus className="size-5" /> Add workout
+            </>
+          )}
         </Button>
       </form>
+
+      <section aria-label="Rest timer" className="space-y-3 rounded-3xl bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+            <Timer className="size-4 text-primary" />
+            <span>Rest timer</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rest duration presets">
+            {REST_PRESETS.map((seconds) => {
+              const selected = restDuration === seconds;
+              return (
+                <button
+                  key={seconds}
+                  type="button"
+                  onClick={() => selectRestDuration(seconds)}
+                  aria-pressed={selected}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    selected
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {seconds}s
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {remainingSeconds !== null && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-secondary/60 px-4 py-3">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Resting</p>
+              <p className="font-mono text-2xl font-bold tabular-nums text-primary">
+                {formatRestTime(remainingSeconds)}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={addThirtySeconds}
+                className="rounded-xl font-semibold"
+              >
+                +30s
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={stopRestTimer}
+                className="rounded-xl font-semibold text-muted-foreground hover:text-foreground"
+              >
+                Skip
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Today</h2>
         {!ready || isLoading ? (
           <CenteredSpinner />
         ) : !data || data.length === 0 ? (
-          <EmptyState icon={<Dumbbell className="size-8" />} title="No lifts yet today" hint="Log your first set above and it'll show up here." />
+          <EmptyState
+            icon={<Dumbbell className="size-8" />}
+            title="No lifts yet today"
+            hint="Log your first set above and it'll show up here."
+          />
         ) : (
           <ul className="space-y-2">
             {data.map((workout) => (
-              <li key={workout.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-4">
+              <li
+                key={workout.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-4"
+              >
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{workout.exercise_name}</p>
                   <p className="text-sm text-muted-foreground">
-                    {workout.sets} × {workout.reps} @ <span className="font-semibold text-primary">{Number(workout.weight_kg)} kg</span>
+                    {workout.sets} × {workout.reps} @{" "}
+                    <span className="font-semibold text-primary">
+                      {Number(workout.weight_kg)} kg
+                    </span>
                   </p>
                 </div>
                 <Button

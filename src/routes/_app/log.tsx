@@ -1,16 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { z } from "zod";
-import { Dumbbell, Plus, Timer, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Copy, Dumbbell, Minus, Play, Plus, Timer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { CenteredSpinner, Spinner } from "@/components/spinner";
 import { EmptyState } from "@/components/empty-state";
 import { useTrackerSession } from "@/components/tracker-session";
-import { addWorkout, deleteWorkout, listTodayWorkouts } from "@/lib/tracker-store";
+import { addWorkoutRows, deleteWorkout, listAllWorkouts, type Workout } from "@/lib/tracker-store";
+import {
+  addDays,
+  copySetsToDay,
+  dayKey,
+  expandSets,
+  previousDayKey,
+  rowsOnDay,
+  SPLITS,
+  startOfDay,
+  timestampForDay,
+} from "@/lib/workout-log";
 
 export const Route = createFileRoute("/_app/log")({
   head: () => ({
@@ -26,12 +35,16 @@ export const Route = createFileRoute("/_app/log")({
   component: LogPage,
 });
 
-const workoutSchema = z.object({
-  exercise_name: z.string().trim().min(1, "Add an exercise name").max(80),
-  sets: z.coerce.number().int().min(1, "Sets must be at least 1").max(100),
-  reps: z.coerce.number().int().min(1, "Reps must be at least 1").max(1000),
-  weight_kg: z.coerce.number().min(0, "Weight can't be negative").max(1000),
-});
+type Screen = { kind: "day" } | { kind: "picker" } | { kind: "logger"; exercise: string };
+
+function dayLabel(day: Date) {
+  const today = startOfDay(new Date());
+  const diff = Math.round((startOfDay(day).getTime() - today.getTime()) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === -1) return "Yesterday";
+  if (diff === 1) return "Tomorrow";
+  return day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
 
 const REST_PRESETS = [30, 60, 90, 120, 180] as const;
 const DEFAULT_REST_SECONDS = 90;
@@ -80,8 +93,9 @@ function LogPage() {
   const { status, storageMode, user } = useTrackerSession();
   const ready = status === "ready" && storageMode !== null;
   const mode = storageMode ?? "local";
-  const workoutsKey = ["workouts", "today", mode, user?.id ?? "device"] as const;
-  const [form, setForm] = useState({ exercise_name: "", sets: "", reps: "", weight_kg: "" });
+  const key = ["workouts", "all", mode, user?.id ?? "device"] as const;
+  const [day, setDay] = useState(() => startOfDay(new Date()));
+  const [screen, setScreen] = useState<Screen>({ kind: "day" });
   const [restDuration, setRestDuration] = useState<number>(getInitialRestDuration);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const endTimeRef = useRef<number | null>(null);
@@ -140,95 +154,234 @@ function LogPage() {
     return () => clearTimerInterval();
   }, []);
 
-  const { data, isLoading } = useQuery({
-    queryKey: workoutsKey,
-    enabled: ready,
-    queryFn: () => listTodayWorkouts(mode),
-  });
+  const { data: rows = [], isLoading } = useQuery({ queryKey: key, enabled: ready, queryFn: () => listAllWorkouts(mode) });
+  const selectedKey = dayKey(day);
+  const dayRows = useMemo(() => rowsOnDay(rows, selectedKey), [rows, selectedKey]);
 
   const add = useMutation({
-    mutationFn: (workout: z.infer<typeof workoutSchema>) => addWorkout(mode, workout),
+    mutationFn: (input: Parameters<typeof addWorkoutRows>[1]) => addWorkoutRows(mode, input),
     onSuccess: () => {
-      setForm({ exercise_name: "", sets: "", reps: "", weight_kg: "" });
-      toast.success("Set logged 💪");
       startRestTimer(restDuration);
-      void qc.invalidateQueries({ queryKey: workoutsKey });
+      void qc.invalidateQueries({ queryKey: ["workouts"] });
     },
     onError: (error) => toast.error(error.message),
   });
-
   const remove = useMutation({
     mutationFn: (id: string) => deleteWorkout(mode, id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: workoutsKey }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["workouts"] }),
     onError: (error) => toast.error(error.message),
   });
 
-  function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!ready) return;
-    const parsed = workoutSchema.safeParse(form);
-    if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Check your entry");
-      return;
+  function copyPreviousWorkout() {
+    const prev = previousDayKey(rows, selectedKey);
+    if (!prev) { toast.error("No earlier workout to copy"); return; }
+    add.mutate(copySetsToDay(expandSets(rowsOnDay(rows, prev)), day), { onSuccess: () => toast.success("Workout copied 💪") });
+  }
+
+  if (screen.kind === "picker") {
+    const known = new Set<string>(SPLITS.flatMap((s) => [...s.exercises]));
+    const others = [...new Set(rows.map((r) => r.exercise_name))].filter((n) => !known.has(n));
+    const groups = [...SPLITS.map((s) => ({ name: s.name, exercises: [...s.exercises] })), ...(others.length ? [{ name: "Other", exercises: others }] : [])];
+    return (
+      <div className="space-y-5">
+        <BackHeader title="Pick an exercise" onBack={() => setScreen({ kind: "day" })} />
+        {groups.map((g) => (
+          <section key={g.name} className="space-y-2">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-primary">{g.name}</h2>
+            <ul className="overflow-hidden rounded-2xl bg-card">
+              {g.exercises.map((name) => (
+                <li key={name} className="border-b border-border last:border-0">
+                  <button type="button" onClick={() => setScreen({ kind: "logger", exercise: name })} className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold">
+                    {name} <ChevronRight className="size-4 text-muted-foreground" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  if (screen.kind === "logger") {
+    return (
+      <ExerciseLogger
+        exercise={screen.exercise}
+        day={day}
+        rows={rows}
+        saving={add.isPending}
+        onBack={() => setScreen({ kind: "day" })}
+        onAdd={(input, msg) => add.mutate(input, { onSuccess: () => toast.success(msg) })}
+        onDelete={(id) => remove.mutate(id)}
+        restDuration={restDuration}
+        remainingSeconds={remainingSeconds}
+        onSelectRestDuration={selectRestDuration}
+        onAddThirtySeconds={addThirtySeconds}
+        onStopRestTimer={stopRestTimer}
+      />
+    );
+  }
+
+  const byExercise = new Map<string, Workout[]>();
+  for (const r of dayRows) byExercise.set(r.exercise_name, [...(byExercise.get(r.exercise_name) ?? []), r]);
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-3xl bg-card p-2">
+        <Button variant="ghost" size="icon" aria-label="Previous day" onClick={() => setDay(addDays(day, -1))}>
+          <ChevronLeft className="size-6" />
+        </Button>
+        <h1 className="truncate text-center text-2xl font-bold">{dayLabel(day)}</h1>
+        <Button variant="ghost" size="icon" aria-label="Next day" onClick={() => setDay(addDays(day, 1))}>
+          <ChevronRight className="size-6" />
+        </Button>
+      </div>
+
+      {!ready || isLoading ? (
+        <CenteredSpinner />
+      ) : dayRows.length === 0 ? (
+        <div className="space-y-4">
+          <EmptyState icon={<Dumbbell className="size-8" />} title="No sets logged" hint="Start fresh or repeat your last session." />
+          <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
+            <Play className="size-5" /> Start workout
+          </Button>
+          <Button variant="secondary" onClick={copyPreviousWorkout} disabled={add.isPending} className="h-12 w-full rounded-xl text-base font-bold">
+            {add.isPending ? <Spinner className="size-5" /> : <><Copy className="size-5" /> Copy previous workout</>}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {[...byExercise.entries()].map(([name, list]) => (
+            <button key={name} type="button" onClick={() => setScreen({ kind: "logger", exercise: name })} className="block w-full rounded-2xl bg-card p-4 text-left">
+              <p className="font-semibold">{name}</p>
+              <p className="text-sm text-muted-foreground">
+                {expandSets(list).map((s) => `${s.weight_kg} kg × ${s.reps}`).join(" · ")}
+              </p>
+            </button>
+          ))}
+          <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
+            <Plus className="size-5" /> Add exercise
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BackHeader({ title, onBack }: { title: string; onBack: () => void }) {
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
+      <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}>
+        <ChevronLeft className="size-6" />
+      </Button>
+      <h1 className="truncate text-2xl font-bold">{title}</h1>
+    </div>
+  );
+}
+
+function Stepper({
+  label,
+  value,
+  step,
+  allowDecimal = true,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  step: number;
+  allowDecimal?: boolean;
+  onChange: (v: number) => void;
+}) {
+  const [text, setText] = useState(() => String(value));
+
+  useEffect(() => {
+    const parsed = Number(text);
+    if (text === "" && value === 0) return;
+    if (parsed !== value) {
+      setText(String(value));
     }
-    add.mutate(parsed.data);
+  }, [value]);
+
+  function handleTextChange(raw: string) {
+    const cleaned = allowDecimal ? sanitizeDecimal(raw) : sanitizeWholeNumber(raw);
+    setText(cleaned);
+    onChange(cleaned === "" ? 0 : Math.max(0, Number(cleaned) || 0));
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-center text-sm font-semibold text-muted-foreground">{label}</p>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+        <Button type="button" variant="secondary" aria-label={`Decrease ${label}`} onClick={() => onChange(Math.max(0, +(value - step).toFixed(2)))} className="size-14 rounded-2xl">
+          <Minus className="size-6" />
+        </Button>
+        <Input
+          aria-label={label}
+          type="text"
+          inputMode={allowDecimal ? "decimal" : "numeric"}
+          pattern={allowDecimal ? "[0-9]*\\.?[0-9]*" : "[0-9]*"}
+          value={text}
+          onChange={(e) => handleTextChange(e.target.value)}
+          className="h-14 rounded-2xl text-center font-display text-2xl font-bold"
+        />
+        <Button type="button" variant="secondary" aria-label={`Increase ${label}`} onClick={() => onChange(+(value + step).toFixed(2))} className="size-14 rounded-2xl">
+          <Plus className="size-6" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ExerciseLogger(props: {
+  exercise: string;
+  day: Date;
+  rows: Workout[];
+  saving: boolean;
+  onBack: () => void;
+  onAdd: (input: Parameters<typeof addWorkoutRows>[1], message: string) => void;
+  onDelete: (id: string) => void;
+  restDuration: number;
+  remainingSeconds: number | null;
+  onSelectRestDuration: (seconds: number) => void;
+  onAddThirtySeconds: () => void;
+  onStopRestTimer: () => void;
+}) {
+  const { exercise, day, rows, restDuration, remainingSeconds, onSelectRestDuration, onAddThirtySeconds, onStopRestTimer } = props;
+  const key = dayKey(day);
+  const sets = expandSets(rowsOnDay(rows, key, exercise));
+  const last = sets[sets.length - 1];
+  const [weight, setWeight] = useState(last?.weight_kg ?? 20);
+  const [reps, setReps] = useState(last?.reps ?? 10);
+
+  function save() {
+    if (reps < 1) { toast.error("Reps must be at least 1"); return; }
+    props.onAdd([{ exercise_name: exercise, sets: 1, reps, weight_kg: weight, created_at: timestampForDay(day).toISOString() }], "Set saved 💪");
+  }
+
+  function copyPrevious() {
+    const prev = previousDayKey(rows, key, exercise);
+    if (!prev) { toast.error("No earlier sets for this exercise"); return; }
+    props.onAdd(copySetsToDay(expandSets(rowsOnDay(rows, prev, exercise)), day), "Sets copied");
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Log a lift</h1>
-        <p className="text-muted-foreground">What did you hit today?</p>
-      </div>
-
-      <form onSubmit={onSubmit} className="space-y-4 rounded-3xl bg-card p-5">
-        <div className="space-y-2">
-          <Label htmlFor="exercise">Exercise</Label>
-          <Input
-            id="exercise"
-            placeholder="Bench press"
-            value={form.exercise_name}
-            onChange={(event) => setForm({ ...form, exercise_name: event.target.value })}
-            className="h-12 rounded-xl"
-          />
+      <BackHeader title={exercise} onBack={props.onBack} />
+      <div className="space-y-5 rounded-3xl bg-card p-5">
+        <Stepper label="Weight (kg)" value={weight} step={2.5} allowDecimal onChange={setWeight} />
+        <Stepper label="Reps" value={reps} step={1} allowDecimal={false} onChange={setReps} />
+        <div className="grid grid-cols-2 gap-3">
+          <Button onClick={save} disabled={props.saving} className="h-12 rounded-xl text-base font-bold shadow-glow">
+            {props.saving ? <Spinner className="size-5 text-primary-foreground" /> : "Save"}
+          </Button>
+          <Button variant="secondary" onClick={() => { setWeight(0); setReps(0); }} className="h-12 rounded-xl text-base font-bold">
+            Clear
+          </Button>
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          {(
-            [
-              ["sets", "Sets", "3", "numeric", sanitizeWholeNumber],
-              ["reps", "Reps", "10", "numeric", sanitizeWholeNumber],
-              ["weight_kg", "Weight (kg)", "60", "decimal", sanitizeDecimal],
-            ] as const
-          ).map(([key, label, placeholder, inputMode, sanitize]) => (
-            <div key={key} className="space-y-2">
-              <Label htmlFor={key}>{label}</Label>
-              <Input
-                id={key}
-                type="text"
-                inputMode={inputMode}
-                pattern={inputMode === "numeric" ? "[0-9]*" : "[0-9]*\\.?[0-9]*"}
-                placeholder={placeholder}
-                value={form[key]}
-                onChange={(event) => setForm({ ...form, [key]: sanitize(event.target.value) })}
-                className="h-12 rounded-xl"
-              />
-            </div>
-          ))}
-        </div>
-        <Button
-          type="submit"
-          disabled={!ready || add.isPending}
-          className="h-12 w-full rounded-xl text-base font-bold shadow-glow"
-        >
-          {add.isPending ? (
-            <Spinner className="size-5 text-primary-foreground" />
-          ) : (
-            <>
-              <Plus className="size-5" /> Add workout
-            </>
-          )}
+        <Button variant="outline" onClick={copyPrevious} disabled={props.saving} className="h-11 w-full rounded-xl">
+          <Copy className="size-4" /> Copy previous sets
         </Button>
-      </form>
+      </div>
 
       <section aria-label="Rest timer" className="space-y-3 rounded-3xl bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -243,7 +396,7 @@ function LogPage() {
                 <button
                   key={seconds}
                   type="button"
-                  onClick={() => selectRestDuration(seconds)}
+                  onClick={() => onSelectRestDuration(seconds)}
                   aria-pressed={selected}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                     selected
@@ -271,7 +424,7 @@ function LogPage() {
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={addThirtySeconds}
+                onClick={onAddThirtySeconds}
                 className="rounded-xl font-semibold"
               >
                 +30s
@@ -280,7 +433,7 @@ function LogPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={stopRestTimer}
+                onClick={onStopRestTimer}
                 className="rounded-xl font-semibold text-muted-foreground hover:text-foreground"
               >
                 Skip
@@ -291,44 +444,22 @@ function LogPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-xl font-bold">Today</h2>
-        {!ready || isLoading ? (
-          <CenteredSpinner />
-        ) : !data || data.length === 0 ? (
-          <EmptyState
-            icon={<Dumbbell className="size-8" />}
-            title="No lifts yet today"
-            hint="Log your first set above and it'll show up here."
-          />
+        <h2 className="text-xl font-bold">Sets</h2>
+        {sets.length === 0 ? (
+          <EmptyState icon={<Dumbbell className="size-8" />} title="No sets yet" hint="Dial in weight and reps, then hit Save." />
         ) : (
-          <ul className="space-y-2">
-            {data.map((workout) => (
-              <li
-                key={workout.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-4"
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{workout.exercise_name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {workout.sets} × {workout.reps} @{" "}
-                    <span className="font-semibold text-primary">
-                      {Number(workout.weight_kg)} kg
-                    </span>
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${workout.exercise_name}`}
-                  disabled={remove.isPending && remove.variables === workout.id}
-                  onClick={() => remove.mutate(workout.id)}
-                  className="shrink-0 text-muted-foreground hover:text-destructive"
-                >
+          <ol className="space-y-2">
+            {sets.map((s, i) => (
+              <li key={`${s.rowId}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card px-4 py-3">
+                <p className="font-semibold">
+                  <span className="text-muted-foreground">{i + 1}.</span> <span className="text-primary">{s.weight_kg} kg</span> × {s.reps}
+                </p>
+                <Button variant="ghost" size="icon" aria-label={`Delete set ${i + 1}`} onClick={() => props.onDelete(s.rowId)} className="shrink-0 text-muted-foreground hover:text-destructive">
                   <Trash2 className="size-5" />
                 </Button>
               </li>
             ))}
-          </ul>
+          </ol>
         )}
       </section>
     </div>

@@ -16,11 +16,13 @@ export type Meal = {
   id: string;
   meal_name: string;
   protein_grams: number;
+  calories: number;
   created_at: string;
 };
 
 export type WorkoutInput = Pick<Workout, "exercise_name" | "sets" | "reps" | "weight_kg">;
-export type MealInput = Pick<Meal, "meal_name" | "protein_grams">;
+export type MealInput = Pick<Meal, "meal_name" | "protein_grams"> & { calories?: number };
+export type WorkoutRowInput = WorkoutInput & { created_at: string };
 
 const WORKOUTS_KEY = "spotter.local.workouts";
 const MEALS_KEY = "spotter.local.meals";
@@ -91,13 +93,14 @@ export async function listTodayMeals(mode: StorageMode): Promise<Meal[]> {
   const today = startOfTodayISO();
   if (mode === "local") {
     return readRows<Meal>(MEALS_KEY)
+      .map((meal) => ({ ...meal, calories: meal.calories ?? 0 }))
       .filter((meal) => meal.created_at >= today)
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
   const { data, error } = await supabase
     .from("meals")
-    .select("id, meal_name, protein_grams, created_at")
+    .select("id, meal_name, protein_grams, calories, created_at")
     .gte("created_at", today)
     .order("created_at", { ascending: false });
   if (error) throw error;
@@ -108,6 +111,7 @@ export async function addMeal(mode: StorageMode, input: MealInput): Promise<void
   if (mode === "local") {
     const meal: Meal = {
       ...input,
+      calories: input.calories ?? 0,
       id: crypto.randomUUID(),
       created_at: new Date().toISOString(),
     };
@@ -154,4 +158,46 @@ export async function saveProteinGoal(mode: StorageMode, userId: string | undefi
     .from("user_settings")
     .upsert({ user_id: userId, daily_protein_goal: goal }, { onConflict: "user_id" });
   if (error) throw error;
+}
+
+/** Every workout row, oldest first. */
+export async function listAllWorkouts(mode: StorageMode): Promise<Workout[]> {
+  if (mode === "local") {
+    return readRows<Workout>(WORKOUTS_KEY).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+  const { data, error } = await supabase
+    .from("workouts")
+    .select("id, exercise_name, sets, reps, weight_kg, created_at")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return data;
+}
+
+/** Inserts several workout rows with explicit timestamps (used for set logging and copies). */
+export async function addWorkoutRows(mode: StorageMode, rows: WorkoutRowInput[]): Promise<void> {
+  if (rows.length === 0) return;
+  if (mode === "local") {
+    const created = rows.map((row) => ({ ...row, id: crypto.randomUUID() }));
+    writeRows(WORKOUTS_KEY, [...created, ...readRows<Workout>(WORKOUTS_KEY)]);
+    return;
+  }
+  const { error } = await supabase.from("workouts").insert(rows);
+  if (error) throw error;
+}
+
+/** Meals logged since the given ISO timestamp, oldest first. */
+export async function listMealsSince(mode: StorageMode, sinceISO: string): Promise<Meal[]> {
+  if (mode === "local") {
+    return readRows<Meal>(MEALS_KEY)
+      .map((meal) => ({ ...meal, calories: meal.calories ?? 0 }))
+      .filter((meal) => meal.created_at >= sinceISO)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+  const { data, error } = await supabase
+    .from("meals")
+    .select("id, meal_name, protein_grams, calories, created_at")
+    .gte("created_at", sinceISO)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return data;
 }

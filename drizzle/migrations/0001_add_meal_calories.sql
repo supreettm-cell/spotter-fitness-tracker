@@ -1,0 +1,1 @@
+ALTER TABLE public.meals ADD COLUMN calories integer NOT NULL DEFAULT 0;

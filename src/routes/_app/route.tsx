@@ -1,5 +1,4 @@
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, Drumstick, Dumbbell, LineChart, LogIn, LogOut, MessageSquare, X, Zap } from "lucide-react";
 import { useState } from "react";
@@ -8,12 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { TrackerSessionProvider, useTrackerSession } from "@/components/tracker-session";
 import { HeaderRestTimer, RestTimerProvider } from "@/components/rest-timer";
-import { buildSmsStartHref, SMS_FALLBACK_TEXT } from "@/lib/sms";
-
-const getLinqPhoneNumber = createServerFn({ method: "GET" }).handler(() => {
-  const raw = process.env["LINQ_PHONE_NUMBER"] ?? process.env["VITE_LINQ_PHONE_NUMBER"] ?? "";
-  return raw.trim() || null;
-});
+import { buildSmsStartHref, getLinqPhoneNumber, SMS_FALLBACK_TEXT } from "@/lib/sms";
 
 export const Route = createFileRoute("/_app")({
   loader: async () => {

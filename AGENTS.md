@@ -30,7 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Spotter rules
-- Tracker pages are public under src/routes/_app/, and / redirects to /log without an auth gate; why: guest tracking must start immediately.
+- Tracker pages are public under src/routes/_app/ with no auth gate, and / is the public landing page (src/routes/index.tsx) linking to /log; why: guest tracking must start immediately and judges need a pitch page.
+- The texting number is read only through getLinqPhoneNumber and links are built only with buildSmsStartHref, both in src/lib/sms.ts; why: one source for the number, never hardcoded.
 - Cloud data uses the browser Supabase client with RLS for anonymous or email sessions; when anonymous auth is unavailable, src/lib/tracker-store.ts persists the same operations in localStorage; why: immediate tracking must work in either mode.
 - App tables store user_id as plain uuid defaulting to auth.uid(), no FK to auth.users; why: platform rule for app tables.
 - "Today" means since local midnight (src/lib/day.ts); why: matches what the student sees on their phone.

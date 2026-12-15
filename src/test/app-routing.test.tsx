@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createRouter, rootRouteId } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
 
+import { buildSmsStartHref } from "@/lib/sms";
 import { routeTree } from "@/routeTree.gen";
 
 // Match routes without running loaders or rendering: loaders may need a server or
@@ -21,5 +22,16 @@ describe("App routing", () => {
     const matches = router.matchRoutes("/log");
 
     expect(matches.map((match) => match.routeId)).toEqual([rootRouteId, "/_app", "/_app/log"]);
+  });
+});
+
+describe("Text START link", () => {
+  it("pre-fills START using the ?& form that works on iPhone and Android", () => {
+    expect(buildSmsStartHref("+1 (555) 010-0199")).toBe("sms:+15550100199?&body=START");
+  });
+
+  it("gives no link when no number is configured", () => {
+    expect(buildSmsStartHref(null)).toBeNull();
+    expect(buildSmsStartHref("  ")).toBeNull();
   });
 });

@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      chat_turns: {
+        Row: {
+          body: string
+          created_at: string
+          direction: string
+          id: string
+          sender_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          created_at?: string
+          direction: string
+          id?: string
+          sender_hash: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          direction?: string
+          id?: string
+          sender_hash?: string
+        }
+        Relationships: []
+      }
       meals: {
         Row: {
           calories: number
@@ -38,6 +63,25 @@ export type Database = {
           id?: string
           meal_name?: string
           protein_grams?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      text_users: {
+        Row: {
+          created_at: string
+          phone_hash: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          phone_hash: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          phone_hash?: string
           user_id?: string
         }
         Relationships: []

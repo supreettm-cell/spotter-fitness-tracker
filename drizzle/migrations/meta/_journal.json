@@ -15,6 +15,13 @@
       "when": 1797244578641,
       "tag": "0001_add_meal_calories",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797357200707,
+      "tag": "0002_create_text_users_chat_turns",
+      "breakpoints": true
     }
   ]
 }

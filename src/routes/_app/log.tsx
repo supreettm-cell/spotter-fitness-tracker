@@ -222,7 +222,7 @@ function LogPage() {
                   <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
                     {sets.map((s, idx) => (
                       <div
-                        key={`${s.id}-${idx}`}
+                        key={`${s.rowId}-${idx}`}
                         className="flex items-center justify-between rounded-xl bg-background/50 px-3 py-1.5 text-sm"
                       >
                         <span className="text-xs font-semibold tracking-wide text-muted-foreground">

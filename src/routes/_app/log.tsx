@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, Dumbbell, Minus, Play, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Dumbbell, Minus, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,7 +71,15 @@ function LogPage() {
   const key = ["workouts", "all", mode, user?.id ?? "device"] as const;
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const [screen, setScreen] = useState<Screen>({ kind: "day" });
+  const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
   const { startTimer } = useRestTimer();
+
+  function toggleExercise(name: string) {
+    setExpandedExercises((prev) => ({
+      ...prev,
+      [name]: !(prev[name] ?? true),
+    }));
+  }
 
   const { data: rows = [], isLoading } = useQuery({ queryKey: key, enabled: ready, queryFn: () => listAllWorkouts(mode) });
   const selectedKey = dayKey(day);
@@ -164,45 +172,80 @@ function LogPage() {
           </Button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 pb-4">
           {[...byExercise.entries()].map(([name, list]) => {
             const sets = expandSets(list);
+            const isExpanded = expandedExercises[name] ?? true;
+            const topSet = sets.reduce((best, cur) =>
+              cur.weight_kg > best.weight_kg || (cur.weight_kg === best.weight_kg && cur.reps > best.reps)
+                ? cur
+                : best,
+            );
             return (
-              <button
+              <div
                 key={name}
-                type="button"
-                onClick={() => setScreen({ kind: "logger", exercise: name })}
-                className="group block w-full rounded-2xl border border-border/80 bg-card p-4 text-left transition-all duration-150 hover:border-primary/40 hover:bg-card/90 active:scale-[0.99]"
+                className="rounded-2xl border border-border/80 bg-card p-4 transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="font-display text-base font-semibold tracking-tight text-foreground">
-                    {name}
-                  </p>
-                  <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-bold text-primary tabular-nums">
-                    {sets.length} {sets.length === 1 ? "set" : "sets"}
-                  </span>
-                </div>
-                <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
-                  {sets.map((s, idx) => (
-                    <div
-                      key={`${s.id}-${idx}`}
-                      className="flex items-center justify-between rounded-xl bg-background/50 px-3 py-1.5 text-sm"
-                    >
-                      <span className="text-xs font-semibold tracking-wide text-muted-foreground">
-                        Set {idx + 1}
-                      </span>
-                      <span className="font-semibold tabular-nums text-foreground">
-                        {s.weight_kg} kg × {s.reps}
+                  <button
+                    type="button"
+                    onClick={() => setScreen({ kind: "logger", exercise: name })}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <p className="truncate font-display text-base font-semibold tracking-tight text-foreground">
+                        {name}
+                      </p>
+                      <span className="shrink-0 rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-bold text-primary tabular-nums">
+                        {sets.length} {sets.length === 1 ? "set" : "sets"}
                       </span>
                     </div>
-                  ))}
+                    {!isExpanded && (
+                      <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                        Top: {topSet.weight_kg} kg × {topSet.reps}
+                      </p>
+                    )}
+                  </button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => toggleExercise(name)}
+                    aria-expanded={isExpanded}
+                    aria-label={isExpanded ? `Collapse ${name}` : `Expand ${name}`}
+                    className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  >
+                    {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                  </Button>
                 </div>
-              </button>
+                {isExpanded && (
+                  <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
+                    {sets.map((s, idx) => (
+                      <div
+                        key={`${s.id}-${idx}`}
+                        className="flex items-center justify-between rounded-xl bg-background/50 px-3 py-1.5 text-sm"
+                      >
+                        <span className="text-xs font-semibold tracking-wide text-muted-foreground">
+                          Set {idx + 1}
+                        </span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {s.weight_kg} kg × {s.reps}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             );
           })}
-          <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow transition-transform active:scale-[0.99]">
-            <Plus className="size-5" /> Add exercise
-          </Button>
+          <div className="sticky bottom-20 z-10 pt-2">
+            <Button
+              onClick={() => setScreen({ kind: "picker" })}
+              className="h-12 w-full rounded-xl text-base font-bold shadow-glow transition-transform active:scale-[0.99]"
+            >
+              <Plus className="size-5" /> Add exercise
+            </Button>
+          </div>
         </div>
       )}
     </div>

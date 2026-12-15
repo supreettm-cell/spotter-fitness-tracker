@@ -53,26 +53,26 @@ function AppLayout() {
   const configuredPhone =
     loaderData?.linqPhoneNumber ?? import.meta.env["VITE_LINQ_PHONE_NUMBER"] ?? null;
   const smsHref = buildSmsStartHref(configuredPhone);
-  const [smsConnected, setSmsConnected] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return window.localStorage.getItem("spotter_sms_connected") === "1";
-  });
-  const [smsDismissed, setSmsDismissed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return window.localStorage.getItem("spotter_sms_dismissed") === "1";
-  });
+  type SmsStatus = "not_connected" | "awaiting_confirmation" | "connected";
 
-  function markSmsConnected() {
-    setSmsConnected(true);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("spotter_sms_connected", "1");
-    }
-  }
+  const [smsStatus, setSmsStatus] = useState<SmsStatus>(() => {
+    if (typeof window === "undefined") return "not_connected";
+    const stored = window.localStorage.getItem("spotter_sms_status");
+    if (stored === "awaiting_confirmation" || stored === "connected") return stored;
+    if (window.localStorage.getItem("spotter_sms_connected") === "1") return "connected";
+    return "not_connected";
+  });
+  const [smsSettingsOpen, setSmsSettingsOpen] = useState(false);
 
-  function dismissSmsPrompt() {
-    setSmsDismissed(true);
+  function updateSmsStatus(next: SmsStatus) {
+    setSmsStatus(next);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("spotter_sms_dismissed", "1");
+      window.localStorage.setItem("spotter_sms_status", next);
+      if (next === "connected") {
+        window.localStorage.setItem("spotter_sms_connected", "1");
+      } else {
+        window.localStorage.removeItem("spotter_sms_connected");
+      }
     }
   }
 
@@ -100,6 +100,18 @@ function AppLayout() {
         </Link>
         <div className="flex shrink-0 items-center gap-1.5">
           <HeaderRestTimer />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setSmsSettingsOpen((prev) => !prev)}
+            aria-expanded={smsSettingsOpen}
+            aria-label="SMS logging settings"
+            title="SMS logging settings"
+            className="size-9 text-muted-foreground hover:text-foreground"
+          >
+            <MessageSquare className="size-4" />
+          </Button>
           {hasEmailAccount ? (
             <Button
               variant="ghost"
@@ -133,21 +145,41 @@ function AppLayout() {
           </p>
         )}
         <Outlet />
-        {!smsConnected && !smsDismissed && (
+        {smsSettingsOpen && (
           <section
             role="status"
-            aria-label="SMS workout logging setup"
+            aria-label="SMS workout logging settings"
             className="mt-6 rounded-2xl border border-border/80 bg-card p-4 text-sm"
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <p className="flex items-center gap-1.5 font-display text-sm font-semibold text-foreground">
-                  <MessageSquare className="size-4 text-primary" />
-                  Enable text logging
-                </p>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="flex items-center gap-1.5 font-display text-sm font-semibold text-foreground">
+                    <MessageSquare className="size-4 text-primary" />
+                    SMS workout logging
+                  </p>
+                  <span
+                    className={
+                      smsStatus === "connected"
+                        ? "rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary"
+                        : smsStatus === "awaiting_confirmation"
+                          ? "rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-foreground"
+                          : "rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground"
+                    }
+                  >
+                    {smsStatus === "connected"
+                      ? "Connected"
+                      : smsStatus === "awaiting_confirmation"
+                        ? "Awaiting confirmation"
+                        : "Not connected"}
+                  </span>
+                </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Send <span className="font-semibold text-foreground">START</span> via SMS to log
-                  sets by text.
+                  {smsStatus === "connected"
+                    ? "Your phone is marked as connected for SMS workout logging. You can review instructions or reset this status below."
+                    : smsStatus === "awaiting_confirmation"
+                      ? "Once you have sent START and received a reply from Spotter, confirm your connection below."
+                      : "Send START via SMS to connect text-based workout logging."}
                 </p>
                 <p className="text-xs leading-relaxed text-muted-foreground/85">
                   {smsHref
@@ -157,31 +189,51 @@ function AppLayout() {
               </div>
               <button
                 type="button"
-                onClick={dismissSmsPrompt}
-                aria-label="Dismiss SMS setup"
+                onClick={() => setSmsSettingsOpen(false)}
+                aria-label="Close SMS settings"
                 className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 <X className="size-4" />
               </button>
             </div>
-            {smsHref && (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {smsHref && smsStatus !== "connected" && (
                 <Button asChild size="sm" className="h-8 rounded-xl px-3 text-xs font-semibold">
-                  <a href={smsHref} onClick={markSmsConnected}>
+                  <a
+                    href={smsHref}
+                    onClick={() => {
+                      if (smsStatus === "not_connected") {
+                        updateSmsStatus("awaiting_confirmation");
+                      }
+                    }}
+                  >
                     Send START via SMS
                   </a>
                 </Button>
+              )}
+              {smsStatus === "awaiting_confirmation" && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => updateSmsStatus("connected")}
+                  className="h-8 rounded-xl px-3 text-xs font-semibold"
+                >
+                  Confirm connected
+                </Button>
+              )}
+              {smsStatus !== "not_connected" && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={markSmsConnected}
+                  onClick={() => updateSmsStatus("not_connected")}
                   className="h-8 rounded-xl px-3 text-xs text-muted-foreground hover:text-foreground"
                 >
-                  I've already sent START
+                  Reset status
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </section>
         )}
       </main>

@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, CheckCircle2, Drumstick, Dumbbell, LineChart, LogIn, LogOut, MessageSquare, X, Zap } from "lucide-react";
+import { CalendarCheck, Drumstick, Dumbbell, LineChart, LogIn, LogOut, MessageSquare, X, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -53,17 +53,26 @@ function AppLayout() {
   const configuredPhone =
     loaderData?.linqPhoneNumber ?? import.meta.env["VITE_LINQ_PHONE_NUMBER"] ?? null;
   const smsHref = buildSmsStartHref(configuredPhone);
-  const [showSmsPanel, setShowSmsPanel] = useState(false);
   const [smsConnected, setSmsConnected] = useState(() => {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("spotter_sms_connected") === "1";
   });
+  const [smsDismissed, setSmsDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("spotter_sms_dismissed") === "1";
+  });
 
   function markSmsConnected() {
     setSmsConnected(true);
-    setShowSmsPanel(false);
     if (typeof window !== "undefined") {
       window.localStorage.setItem("spotter_sms_connected", "1");
+    }
+  }
+
+  function dismissSmsPrompt() {
+    setSmsDismissed(true);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("spotter_sms_dismissed", "1");
     }
   }
 
@@ -80,49 +89,37 @@ function AppLayout() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col">
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-background/90 px-4 py-3 backdrop-blur">
-        <Link to="/log" className="flex items-center gap-2" aria-label="Spotter home">
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border/80 bg-background/95 px-4 backdrop-blur-sm">
+        <Link to="/log" className="flex shrink-0 items-center gap-2.5" aria-label="Spotter home">
           <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
             <Zap className="size-4" />
           </span>
-          <span className="font-display text-lg font-bold">Spotter</span>
+          <span className="font-display text-lg font-bold tracking-tight text-foreground">
+            Spotter
+          </span>
         </Link>
-        <div className="flex items-center gap-2">
-          {smsConnected ? (
-            <span
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 text-xs font-semibold text-primary"
-              title="SMS workout logging connected"
-            >
-              <CheckCircle2 className="size-3.5" />
-              <span className="hidden sm:inline">SMS active</span>
-            </span>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowSmsPanel((prev) => !prev)}
-              aria-expanded={showSmsPanel}
-              className="h-8 gap-1.5 rounded-full border-primary/25 px-3 text-xs font-bold hover:border-primary/50"
-            >
-              <MessageSquare className="size-3.5 text-primary" />
-              Enable text logging
-            </Button>
-          )}
+        <div className="flex shrink-0 items-center gap-1.5">
           <HeaderRestTimer />
           {hasEmailAccount ? (
             <Button
               variant="ghost"
               size="sm"
               onClick={handleSignOut}
-              className="gap-2 text-muted-foreground"
+              className="h-9 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
-              <LogOut className="size-4" /> Log out
+              <LogOut className="size-4" />
+              <span>Log out</span>
             </Button>
           ) : (
-            <Button asChild variant="ghost" size="sm" className="gap-2 text-muted-foreground">
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
               <Link to="/auth">
-                <LogIn className="size-4" /> Sign in
+                <LogIn className="size-4" />
+                <span>Sign in</span>
               </Link>
             </Button>
           )}
@@ -130,30 +127,37 @@ function AppLayout() {
       </header>
 
       <main className="flex-1 px-4 pb-28 pt-4">
-        {showSmsPanel && !smsConnected && (
+        {storageMode === "local" && (
+          <p className="mb-4 rounded-xl border border-border/60 bg-card/70 px-3.5 py-2.5 text-xs text-muted-foreground">
+            Guest mode: your entries are saved on this device.
+          </p>
+        )}
+        <Outlet />
+        {!smsConnected && !smsDismissed && (
           <section
             role="status"
             aria-label="SMS workout logging setup"
-            className="mb-4 rounded-2xl border border-primary/25 bg-card p-4 text-sm shadow-sm animate-in fade-in slide-in-from-top-1 duration-150"
+            className="mt-6 rounded-2xl border border-border/80 bg-card p-4 text-sm"
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1.5">
-                <p className="font-display text-sm font-bold text-foreground">
-                  Connect SMS workout logging
+              <div className="space-y-1">
+                <p className="flex items-center gap-1.5 font-display text-sm font-semibold text-foreground">
+                  <MessageSquare className="size-4 text-primary" />
+                  Enable text logging
                 </p>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Send <span className="font-bold text-foreground">START</span> via text message to
-                  link your phone and log sets by SMS.
+                  Send <span className="font-semibold text-foreground">START</span> via SMS to log
+                  sets by text.
                 </p>
-                <p className="text-xs leading-relaxed text-muted-foreground/90">
+                <p className="text-xs leading-relaxed text-muted-foreground/85">
                   {smsHref
-                    ? "Note: SMS logging runs on a Linq sandbox and only supports approved test numbers — not every phone number is supported."
+                    ? "Runs on a Linq sandbox and only supports approved test numbers — not every phone number is supported."
                     : SMS_FALLBACK_TEXT}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowSmsPanel(false)}
+                onClick={dismissSmsPrompt}
                 aria-label="Dismiss SMS setup"
                 className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
@@ -162,7 +166,7 @@ function AppLayout() {
             </div>
             {smsHref && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Button asChild size="sm" className="h-8 rounded-xl px-3 text-xs font-bold">
+                <Button asChild size="sm" className="h-8 rounded-xl px-3 text-xs font-semibold">
                   <a href={smsHref} onClick={markSmsConnected}>
                     Send START via SMS
                   </a>
@@ -172,7 +176,7 @@ function AppLayout() {
                   variant="ghost"
                   size="sm"
                   onClick={markSmsConnected}
-                  className="h-8 rounded-xl px-3 text-xs text-muted-foreground"
+                  className="h-8 rounded-xl px-3 text-xs text-muted-foreground hover:text-foreground"
                 >
                   I've already sent START
                 </Button>
@@ -180,12 +184,6 @@ function AppLayout() {
             )}
           </section>
         )}
-        {storageMode === "local" && (
-          <p className="mb-4 rounded-2xl bg-card px-4 py-3 text-sm text-muted-foreground">
-            Guest mode: your entries are saved on this device.
-          </p>
-        )}
-        <Outlet />
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t border-border bg-card/95 backdrop-blur">

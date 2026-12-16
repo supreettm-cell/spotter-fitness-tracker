@@ -1,0 +1,351 @@
+import { describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { computeStandardWebhookSignature } from "@/lib/linq-webhook";
+import { parseSpotterText } from "@/lib/text-parser";
+import { handleLinqWebhookPost } from "@/routes/api/linq/webhook";
+
+const TEST_SECRET = "whsec_dGVzdC1zZWNyZXQtZm9yLXNwb3R0ZXI=";
+
+function createMockDb(existingWebhookId?: string) {
+  const insertedTurns: Array<Record<string, unknown>> = [];
+  const upsertedUsers: Array<Record<string, unknown>> = [];
+
+  const db = {
+    from(table: string) {
+      if (table === "text_users") {
+        return {
+          upsert: vi.fn(async (row: Record<string, unknown>) => {
+            upsertedUsers.push(row);
+            return { error: null };
+          }),
+        };
+      }
+      if (table === "chat_turns") {
+        return {
+          select: () => ({
+            eq: (_col: string, val: string) => ({
+              maybeSingle: async () => ({
+                data:
+                  existingWebhookId &&
+                  (val === existingWebhookId || val === `${existingWebhookId}:out`)
+                    ? { id: "existing-id" }
+                    : null,
+                error: null,
+              }),
+            }),
+          }),
+          insert: vi.fn(async (row: Record<string, unknown>) => {
+            insertedTurns.push(row);
+            return { error: null };
+          }),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    },
+  } as unknown as SupabaseClient;
+
+  return { db, insertedTurns, upsertedUsers };
+}
+
+function makeWebhookRequest(
+  body: unknown,
+  opts: {
+    webhookId?: string;
+    timestamp?: number;
+    signature?: string;
+    secret?: string;
+  } = {},
+) {
+  const rawBody = JSON.stringify(body);
+  const webhookId = opts.webhookId ?? "msg_123";
+  const timestamp = String(opts.timestamp ?? Math.floor(Date.now() / 1000));
+  const sig =
+    opts.signature ??
+    `v1,${computeStandardWebhookSignature(opts.secret ?? TEST_SECRET, webhookId, timestamp, rawBody)}`;
+
+  return new Request("http://localhost/api/linq/webhook", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "webhook-id": webhookId,
+      "webhook-timestamp": timestamp,
+      "webhook-signature": sig,
+    },
+    body: rawBody,
+  });
+}
+
+describe("Spotter Linq texting", () => {
+  it("rejects bad signature and old timestamp with 401", async () => {
+    process.env["LINQ_WEBHOOK_SECRET"] = TEST_SECRET;
+    const now = 1_700_000_000;
+
+    const badSigReq = makeWebhookRequest(
+      { event_type: "message.received" },
+      { timestamp: now, signature: "v1,invalid-signature" },
+    );
+    const badSigRes = await handleLinqWebhookPost({ request: badSigReq }, { nowSeconds: now });
+    expect(badSigRes.status).toBe(401);
+
+    const oldTsReq = makeWebhookRequest(
+      { event_type: "message.received" },
+      { timestamp: now - 301 },
+    );
+    const oldTsRes = await handleLinqWebhookPost({ request: oldTsReq }, { nowSeconds: now });
+    expect(oldTsRes.status).toBe(401);
+  });
+
+  it("handles START by saving text_users and returning welcome reply", async () => {
+    process.env["LINQ_WEBHOOK_SECRET"] = TEST_SECRET;
+    process.env["SENDER_HASH_SECRET"] = "test-hash-secret";
+    process.env["LINQ_API_KEY"] = "test-linq-key";
+    process.env["LINQ_PHONE_NUMBER"] = "+15550001111";
+
+    const now = 1_700_000_000;
+    const { db, insertedTurns, upsertedUsers } = createMockDb();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    const req = makeWebhookRequest(
+      {
+        event_type: "message.received",
+        direction: "inbound",
+        sender_handle: { handle: "+15551234567" },
+        chat: { id: "chat_abc" },
+        parts: [{ type: "text", value: "START" }],
+      },
+      { timestamp: now },
+    );
+
+    const res = await handleLinqWebhookPost(
+      { request: req },
+      { db, fetchFn: fetchMock as unknown as typeof fetch, nowSeconds: now },
+    );
+
+    expect(res.status).toBe(200);
+    expect(upsertedUsers).toHaveLength(1);
+    expect(String(upsertedUsers[0].phone_hash)).toMatch(/^u_[0-9a-f]{24}$/);
+    expect(insertedTurns).toHaveLength(2);
+    expect(insertedTurns[0].direction).toBe("in");
+    expect(insertedTurns[1].direction).toBe("out");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("parses workout text", () => {
+    const result = parseSpotterText("squat 3x8 50kg");
+    expect(result.parsed).toEqual({
+      kind: "workout",
+      exercise: "squat",
+      sets: 3,
+      reps: 8,
+      weight: 50,
+      unit: "kg",
+    });
+    expect(result.reply).toContain("squat");
+    expect(result.reply).toContain("3x8");
+  });
+
+  it("parses food text", () => {
+    const result = parseSpotterText("2 eggs and dal");
+    expect(result.parsed).toEqual({
+      kind: "food",
+      items: [
+        { name: "eggs", quantity: 2 },
+        { name: "dal", quantity: 1 },
+      ],
+    });
+    expect(result.reply).toContain("eggs");
+    expect(result.reply).toContain("dal");
+  });
+
+  it("skips duplicate webhook_id with 200", async () => {
+    process.env["LINQ_WEBHOOK_SECRET"] = TEST_SECRET;
+    const now = 1_700_000_000;
+    const { db, insertedTurns } = createMockDb("msg_dup");
+    const fetchMock = vi.fn();
+
+    const req = makeWebhookRequest(
+      {
+        event_type: "message.received",
+        direction: "inbound",
+        sender_handle: { handle: "+15551234567" },
+        chat: { id: "chat_abc" },
+        parts: [{ type: "text", value: "squat 3x8 50kg" }],
+      },
+      { webhookId: "msg_dup", timestamp: now },
+    );
+
+    const res = await handleLinqWebhookPost(
+      { request: req },
+      { db, fetchFn: fetchMock as unknown as typeof fetch, nowSeconds: now },
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, duplicate: true });
+    expect(insertedTurns).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("handles concurrent duplicate webhook_id (23505) with 200 and no SMS reply", async () => {
+    process.env["LINQ_WEBHOOK_SECRET"] = TEST_SECRET;
+    process.env["SENDER_HASH_SECRET"] = "test-hash-secret";
+    const now = 1_700_000_000;
+    const { db } = createMockDb();
+    const fetchMock = vi.fn();
+
+    // Override chat_turns.insert to simulate a concurrent 23505 unique violation
+    const origFrom = db.from.bind(db);
+    (db as unknown as { from: (t: string) => unknown }).from = (table: string) => {
+      const builder = origFrom(table) as Record<string, unknown>;
+      if (table === "chat_turns") {
+        builder.insert = vi.fn(async () => ({
+          error: { code: "23505", message: "duplicate key value violates unique constraint" },
+        }));
+      }
+      return builder;
+    };
+
+    const req = makeWebhookRequest(
+      {
+        event_type: "message.received",
+        direction: "inbound",
+        sender_handle: { handle: "+15551234567" },
+        chat: { id: "chat_abc" },
+        parts: [{ type: "text", value: "squat 3x8 50kg" }],
+      },
+      { webhookId: "msg_race", timestamp: now },
+    );
+
+    const res = await handleLinqWebhookPost(
+      { request: req },
+      { db, fetchFn: fetchMock as unknown as typeof fetch, nowSeconds: now },
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, duplicate: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("retries failed delivery without duplicating incoming turn, then skips subsequent duplicates", async () => {
+    process.env["LINQ_WEBHOOK_SECRET"] = TEST_SECRET;
+    process.env["SENDER_HASH_SECRET"] = "test-hash-secret";
+    process.env["LINQ_API_KEY"] = "test-linq-key";
+    process.env["LINQ_PHONE_NUMBER"] = "+15550001111";
+
+    const now = 1_700_000_000;
+    const insertedTurns: Array<Record<string, unknown>> = [];
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: (_col: string, val: string) => ({
+            maybeSingle: async () => {
+              const found = insertedTurns.find((t) => t.webhook_id === val);
+              return { data: found ? { id: "row-id" } : null, error: null };
+            },
+          }),
+        }),
+        insert: async (row: Record<string, unknown>) => {
+          insertedTurns.push(row);
+          return { error: null };
+        },
+      }),
+    } as unknown as SupabaseClient;
+
+    const makeReq = () =>
+      makeWebhookRequest(
+        {
+          event_type: "message.received",
+          direction: "inbound",
+          sender_handle: { handle: "+15551234567" },
+          chat: { id: "chat_abc" },
+          parts: [{ type: "text", value: "squat 3x8 50kg" }],
+        },
+        { webhookId: "msg_retry", timestamp: now },
+      );
+
+    // 1. First attempt: Linq delivery fails -> 502, only incoming turn saved
+    const failFetch = vi.fn(async () => new Response("upstream error", { status: 500 }));
+    const res1 = await handleLinqWebhookPost(
+      { request: makeReq() },
+      { db, fetchFn: failFetch as unknown as typeof fetch, nowSeconds: now },
+    );
+    expect(res1.status).toBe(502);
+    expect(insertedTurns).toHaveLength(1);
+    expect(insertedTurns[0].direction).toBe("in");
+    expect((failFetch.mock.calls[0][1] as RequestInit).headers).toMatchObject({
+      "Idempotency-Key": "msg_retry",
+    });
+
+    // 2. Retry: Linq accepts (202) -> 200, outgoing turn saved, same Idempotency-Key, no duplicate incoming turn
+    const okFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 202 }));
+    const res2 = await handleLinqWebhookPost(
+      { request: makeReq() },
+      { db, fetchFn: okFetch as unknown as typeof fetch, nowSeconds: now },
+    );
+    expect(res2.status).toBe(200);
+    expect(insertedTurns).toHaveLength(2);
+    expect(insertedTurns[1].direction).toBe("out");
+    expect(insertedTurns[1].webhook_id).toBe("msg_retry:out");
+    expect((okFetch.mock.calls[0][1] as RequestInit).headers).toMatchObject({
+      "Idempotency-Key": "msg_retry",
+    });
+
+    // 3. Subsequent duplicate after success -> 200 duplicate, no SMS sent
+    const dupFetch = vi.fn();
+    const res3 = await handleLinqWebhookPost(
+      { request: makeReq() },
+      { db, fetchFn: dupFetch as unknown as typeof fetch, nowSeconds: now },
+    );
+    expect(res3.status).toBe(200);
+    expect(await res3.json()).toEqual({ ok: true, duplicate: true });
+    expect(dupFetch).not.toHaveBeenCalled();
+  });
+
+  it("prevents concurrent retries from sending duplicate replies", async () => {
+    process.env["LINQ_WEBHOOK_SECRET"] = TEST_SECRET;
+    process.env["SENDER_HASH_SECRET"] = "test-hash-secret";
+    process.env["LINQ_API_KEY"] = "test-linq-key";
+    process.env["LINQ_PHONE_NUMBER"] = "+15550001111";
+
+    const now = 1_700_000_000;
+    const { db } = createMockDb();
+
+    let resolveFetch!: (res: Response) => void;
+    const slowFetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const makeReq = () =>
+      makeWebhookRequest(
+        {
+          event_type: "message.received",
+          direction: "inbound",
+          sender_handle: { handle: "+15551234567" },
+          chat: { id: "chat_abc" },
+          parts: [{ type: "text", value: "squat 3x8 50kg" }],
+        },
+        { webhookId: "msg_concurrent", timestamp: now },
+      );
+
+    const p1 = handleLinqWebhookPost(
+      { request: makeReq() },
+      { db, fetchFn: slowFetch as unknown as typeof fetch, nowSeconds: now },
+    );
+    // Allow p1 to reach slowFetch
+    await new Promise((r) => setTimeout(r, 10));
+
+    const res2 = await handleLinqWebhookPost(
+      { request: makeReq() },
+      { db, fetchFn: slowFetch as unknown as typeof fetch, nowSeconds: now },
+    );
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({ ok: true, duplicate: true });
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+
+    resolveFetch(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const res1 = await p1;
+    expect(res1.status).toBe(200);
+  });
+});

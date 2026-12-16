@@ -16,6 +16,10 @@ import { Route as AppDietRouteImport } from './routes/_app/diet'
 import { Route as AppLogRouteImport } from './routes/_app/log'
 import { Route as AppPlanRouteImport } from './routes/_app/plan'
 import { Route as AppProgressRouteImport } from './routes/_app/progress'
+import { Route as ApiBrainRouteImport } from './routes/api/brain'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiTurnsRouteImport } from './routes/api/turns'
+import { Route as ApiLinqWebhookRouteImport } from './routes/api/linq/webhook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -51,6 +55,26 @@ const AppProgressRoute = AppProgressRouteImport.update({
   path: '/progress',
   getParentRoute: () => AppRouteRoute,
 } as any)
+const ApiBrainRoute = ApiBrainRouteImport.update({
+  id: '/api/brain',
+  path: '/api/brain',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTurnsRoute = ApiTurnsRouteImport.update({
+  id: '/api/turns',
+  path: '/api/turns',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiLinqWebhookRoute = ApiLinqWebhookRouteImport.update({
+  id: '/api/linq/webhook',
+  path: '/api/linq/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -59,6 +83,10 @@ export interface FileRoutesByFullPath {
   '/log': typeof AppLogRoute
   '/plan': typeof AppPlanRoute
   '/progress': typeof AppProgressRoute
+  '/api/brain': typeof ApiBrainRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/turns': typeof ApiTurnsRoute
+  '/api/linq/webhook': typeof ApiLinqWebhookRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -67,6 +95,10 @@ export interface FileRoutesByTo {
   '/log': typeof AppLogRoute
   '/plan': typeof AppPlanRoute
   '/progress': typeof AppProgressRoute
+  '/api/brain': typeof ApiBrainRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/turns': typeof ApiTurnsRoute
+  '/api/linq/webhook': typeof ApiLinqWebhookRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -77,12 +109,36 @@ export interface FileRoutesById {
   '/_app/log': typeof AppLogRoute
   '/_app/plan': typeof AppPlanRoute
   '/_app/progress': typeof AppProgressRoute
+  '/api/brain': typeof ApiBrainRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/turns': typeof ApiTurnsRoute
+  '/api/linq/webhook': typeof ApiLinqWebhookRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/diet' | '/log' | '/plan' | '/progress'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/diet'
+    | '/log'
+    | '/plan'
+    | '/progress'
+    | '/api/brain'
+    | '/api/health'
+    | '/api/turns'
+    | '/api/linq/webhook'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/diet' | '/log' | '/plan' | '/progress'
+  to:
+    | '/'
+    | '/auth'
+    | '/diet'
+    | '/log'
+    | '/plan'
+    | '/progress'
+    | '/api/brain'
+    | '/api/health'
+    | '/api/turns'
+    | '/api/linq/webhook'
   id:
     | '__root__'
     | '/'
@@ -92,12 +148,20 @@ export interface FileRouteTypes {
     | '/_app/log'
     | '/_app/plan'
     | '/_app/progress'
+    | '/api/brain'
+    | '/api/health'
+    | '/api/turns'
+    | '/api/linq/webhook'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRouteRoute: typeof AppRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiBrainRoute: typeof ApiBrainRoute
+  ApiHealthRoute: typeof ApiHealthRoute
+  ApiTurnsRoute: typeof ApiTurnsRoute
+  ApiLinqWebhookRoute: typeof ApiLinqWebhookRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -151,6 +215,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProgressRouteImport
       parentRoute: typeof AppRouteRoute
     }
+    '/api/brain': {
+      id: '/api/brain'
+      path: '/api/brain'
+      fullPath: '/api/brain'
+      preLoaderRoute: typeof ApiBrainRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/turns': {
+      id: '/api/turns'
+      path: '/api/turns'
+      fullPath: '/api/turns'
+      preLoaderRoute: typeof ApiTurnsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/linq/webhook': {
+      id: '/api/linq/webhook'
+      path: '/api/linq/webhook'
+      fullPath: '/api/linq/webhook'
+      preLoaderRoute: typeof ApiLinqWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -176,6 +268,10 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRouteRoute: AppRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiBrainRoute: ApiBrainRoute,
+  ApiHealthRoute: ApiHealthRoute,
+  ApiTurnsRoute: ApiTurnsRoute,
+  ApiLinqWebhookRoute: ApiLinqWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

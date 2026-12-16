@@ -1,0 +1,109 @@
+import { createHmac } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseSpotterText, type ParsedMessage } from "./text-parser";
+import { sendTelemetry } from "./text-telemetry";
+
+export const DEMO_SENDER_HASH = "u_demo00000000000000000000";
+
+export function hashSender(phone: string, secret?: string): string {
+  const hmacSecret = (secret ?? process.env["SENDER_HASH_SECRET"] ?? "").trim();
+  const digest = createHmac("sha256", hmacSecret).update(phone.trim(), "utf8").digest("hex");
+  return `u_${digest.slice(0, 24)}`;
+}
+
+export interface ProcessTurnInput {
+  senderHash: string;
+  text: string;
+  webhookId?: string;
+  db: SupabaseClient;
+  deferOutInsert?: boolean;
+}
+
+export interface ProcessTurnResult {
+  reply: string;
+  parsed: ParsedMessage;
+  saved: boolean;
+  duplicate?: boolean;
+}
+
+function clampBody(text: string): string {
+  return text.slice(0, 500);
+}
+
+export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
+  const { parsed, reply } = parseSpotterText(input.text);
+  let finalReply = reply;
+  let saved = true;
+
+  if (parsed.kind === "start") {
+    const { error: userErr } = await input.db
+      .from("text_users")
+      .upsert({ phone_hash: input.senderHash }, { onConflict: "phone_hash" });
+    if (userErr) {
+      saved = false;
+      finalReply = "Sorry, couldn't save your signup right now. Please try again.";
+    }
+  }
+
+  if (saved) {
+    const inRow: Record<string, unknown> = {
+      sender_hash: input.senderHash,
+      direction: "in",
+      body: clampBody(input.text),
+      parsed,
+    };
+    if (input.webhookId) {
+      inRow.webhook_id = input.webhookId;
+    }
+
+    const { error: inErr } = await input.db.from("chat_turns").insert(inRow);
+    if (inErr) {
+      if (input.webhookId && (inErr as { code?: string }).code === "23505") {
+        return { reply: "", parsed, saved: false, duplicate: true };
+      }
+      saved = false;
+      finalReply = "Sorry, couldn't save your message right now. Please try again.";
+    }
+  }
+
+  if (saved && !input.deferOutInsert) {
+    const { error: outErr } = await input.db.from("chat_turns").insert({
+      sender_hash: input.senderHash,
+      direction: "out",
+      body: clampBody(finalReply),
+      parsed,
+    });
+    if (outErr) {
+      saved = false;
+      finalReply = "Sorry, couldn't save the reply right now. Please try again.";
+    }
+  }
+
+  void sendTelemetry({
+    event: "spotter.turn",
+    senderHash: input.senderHash,
+    kind: parsed.kind,
+  });
+
+  return { reply: finalReply, parsed, saved };
+}
+
+export async function recordOutgoingTurn(params: {
+  senderHash: string;
+  reply: string;
+  parsed: ParsedMessage;
+  webhookId?: string;
+  db: SupabaseClient;
+}): Promise<boolean> {
+  const row: Record<string, unknown> = {
+    sender_hash: params.senderHash,
+    direction: "out",
+    body: clampBody(params.reply),
+    parsed: params.parsed,
+  };
+  if (params.webhookId) {
+    row.webhook_id = params.webhookId;
+  }
+  const { error } = await params.db.from("chat_turns").insert(row);
+  return !error;
+}

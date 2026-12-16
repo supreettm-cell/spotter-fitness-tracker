@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, MessageSquare, Zap } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { ArrowRight, MessageSquare, Send, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { buildSmsStartHref, getLinqPhoneNumber } from "@/lib/sms";
 
 const TITLE = "Spotter — Your gym buddy. Just text.";
@@ -12,6 +14,99 @@ const EXAMPLES = [
   { text: "bench 3x10 40kg", note: "Logs 3 sets of bench" },
   { text: "2 eggs and dal", note: "Adds protein to today" },
 ] as const;
+
+const TESTER_CHIPS = ["START", "squat 3x8 50kg", "2 eggs and dal"] as const;
+const BRAIN_ERROR = "Spotter's brain is warming up, try again in a minute.";
+
+type Turn = { from: "me" | "spotter"; text: string };
+
+function WebTester() {
+  const [text, setText] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [sending, setSending] = useState(false);
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    const message = text.trim();
+    if (!message || sending) return;
+    setSending(true);
+    setText("");
+    setTurns((prev) => [...prev, { from: "me", text: message }]);
+    let reply = BRAIN_ERROR;
+    try {
+      const response = await fetch("/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: message }),
+      });
+      if (response.ok) {
+        const data: unknown = await response.json();
+        if (typeof data === "object" && data !== null && "reply" in data && typeof data.reply === "string" && data.reply.trim()) {
+          reply = data.reply;
+        }
+      }
+    } catch {
+      // Network or parsing failure: the warming-up message below is shown.
+    }
+    setTurns((prev) => [...prev, { from: "spotter", text: reply }]);
+    setSending(false);
+  }
+
+  return (
+    <section aria-labelledby="tester-heading" className="mt-8 rounded-3xl border border-border/80 bg-card/70 p-4 text-left">
+      <h2 id="tester-heading" className="text-sm font-bold text-foreground">
+        No US number? Try Spotter here
+      </h2>
+      {turns.length > 0 && (
+        <ul aria-live="polite" className="mt-3 space-y-2">
+          {turns.map((turn, index) => (
+            <li key={index} className={turn.from === "me" ? "flex justify-end" : "flex justify-start"}>
+              <p
+                className={
+                  turn.from === "me"
+                    ? "max-w-[85%] whitespace-pre-wrap break-words rounded-3xl rounded-br-md border border-primary/30 bg-primary/10 px-4 py-2 text-sm font-semibold text-foreground"
+                    : "max-w-[85%] whitespace-pre-wrap break-words rounded-3xl rounded-bl-md bg-muted px-4 py-2 text-sm text-foreground"
+                }
+              >
+                {turn.text}
+              </p>
+            </li>
+          ))}
+          {sending && (
+            <li className="flex justify-start">
+              <p className="rounded-3xl rounded-bl-md bg-muted px-4 py-2 text-sm text-muted-foreground">Spotter is typing…</p>
+            </li>
+          )}
+        </ul>
+      )}
+      <form onSubmit={send} className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <Input
+          aria-label="Message to Spotter"
+          placeholder="squat 3x8 50kg"
+          value={text}
+          maxLength={300}
+          onChange={(event) => setText(event.target.value)}
+          className="h-11 rounded-xl"
+        />
+        <Button type="submit" disabled={sending || !text.trim()} className="h-11 shrink-0 rounded-xl font-bold">
+          <Send className="size-4" /> Send
+        </Button>
+      </form>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {TESTER_CHIPS.map((chip) => (
+          <button
+            key={chip}
+            type="button"
+            onClick={() => setText(chip)}
+            className="rounded-full border border-border bg-background/60 px-3 py-1.5 font-mono text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            {chip}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export const Route = createFileRoute("/")({
   loader: async () => {
@@ -121,6 +216,8 @@ function LandingPage() {
                 </Link>
               </Button>
             </div>
+
+            <WebTester />
           </section>
 
           <section aria-labelledby="examples-heading" className="mt-12">

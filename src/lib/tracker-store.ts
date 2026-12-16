@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { startOfTodayISO } from "@/lib/day";
+import { parseDays, type Plan, type PlanInput } from "@/lib/plans";
 
 export type StorageMode = "cloud" | "local";
 
@@ -27,6 +28,7 @@ export type WorkoutRowInput = WorkoutInput & { created_at: string };
 const WORKOUTS_KEY = "spotter.local.workouts";
 const MEALS_KEY = "spotter.local.meals";
 const GOAL_KEY = "spotter.local.protein-goal";
+const PLAN_KEY = "spotter.local.plan";
 export const DEFAULT_PROTEIN_GOAL = 120;
 
 function readRows<T>(key: string): T[] {
@@ -200,4 +202,57 @@ export async function listMealsSince(mode: StorageMode, sinceISO: string): Promi
     .order("created_at", { ascending: true });
   if (error) throw error;
   return data;
+}
+
+/** Deletes several workout rows at once (a whole day's workout). */
+export async function deleteWorkouts(mode: StorageMode, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  if (mode === "local") {
+    const drop = new Set(ids);
+    writeRows(
+      WORKOUTS_KEY,
+      readRows<Workout>(WORKOUTS_KEY).filter((workout) => !drop.has(workout.id)),
+    );
+    return;
+  }
+  const { error } = await supabase.from("workouts").delete().in("id", ids);
+  if (error) throw error;
+}
+
+export async function getActivePlan(mode: StorageMode): Promise<Plan | null> {
+  if (mode === "local") {
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(PLAN_KEY) ?? "null");
+      if (typeof parsed !== "object" || parsed === null) return null;
+      const record = parsed as Record<string, unknown>;
+      const id = record["id"];
+      const name = record["name"];
+      if (typeof id !== "string" || typeof name !== "string") return null;
+      return { id, name, days: parseDays(record["days"]) };
+    } catch {
+      return null;
+    }
+  }
+  const { data, error } = await supabase.from("user_plans").select("id, name, days").eq("is_active", true).maybeSingle();
+  if (error) throw error;
+  return data ? { id: data.id, name: data.name, days: parseDays(data.days) } : null;
+}
+
+/** Saves a plan as the user's one active plan. */
+export async function activatePlan(mode: StorageMode, input: PlanInput): Promise<void> {
+  if (mode === "local") {
+    localStorage.setItem(PLAN_KEY, JSON.stringify({ id: crypto.randomUUID(), ...input }));
+    return;
+  }
+  const { error } = await supabase.from("user_plans").insert({ name: input.name, days: input.days, is_active: true });
+  if (error) throw error;
+}
+
+export async function updatePlan(mode: StorageMode, id: string, input: PlanInput): Promise<void> {
+  if (mode === "local") {
+    localStorage.setItem(PLAN_KEY, JSON.stringify({ id, ...input }));
+    return;
+  }
+  const { error } = await supabase.from("user_plans").update({ name: input.name, days: input.days }).eq("id", id);
+  if (error) throw error;
 }

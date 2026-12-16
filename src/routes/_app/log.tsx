@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Dumbbell, Minus, Play, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Dumbbell, Minus, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,19 @@ import { CenteredSpinner, Spinner } from "@/components/spinner";
 import { EmptyState } from "@/components/empty-state";
 import { useTrackerSession } from "@/components/tracker-session";
 import { useRestTimer } from "@/components/rest-timer";
-import { addWorkoutRows, deleteWorkout, listAllWorkouts, type Workout } from "@/lib/tracker-store";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { sanitizeDecimal, sanitizeWholeNumber } from "@/lib/number-input";
+import { addWorkoutRows, deleteWorkout, deleteWorkouts, getActivePlan, listAllWorkouts, type Workout } from "@/lib/tracker-store";
 import {
   addDays,
   copySetsToDay,
@@ -23,6 +35,12 @@ import {
 } from "@/lib/workout-log";
 
 export const Route = createFileRoute("/_app/log")({
+  // planDay: index of the active plan's day opened with "Start this workout".
+  validateSearch: (search: Record<string, unknown>): { planDay?: number } => {
+    const raw = search["planDay"];
+    const value = typeof raw === "number" ? raw : typeof raw === "string" && raw !== "" ? Number(raw) : NaN;
+    return Number.isInteger(value) && value >= 0 ? { planDay: value } : {};
+  },
   head: () => ({
     meta: [
       { title: "Log — Spotter" },
@@ -47,22 +65,6 @@ function dayLabel(day: Date) {
   return day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
-function sanitizeWholeNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return "";
-  return digits.replace(/^0+(?=\d)/, "");
-}
-
-function sanitizeDecimal(raw: string): string {
-  let cleaned = raw.replace(/[^0-9.]/g, "");
-  const dotIndex = cleaned.indexOf(".");
-  if (dotIndex !== -1) {
-    cleaned = cleaned.slice(0, dotIndex + 1) + cleaned.slice(dotIndex + 1).replace(/\./g, "");
-  }
-  if (!cleaned) return "";
-  return cleaned.replace(/^0+(?=\d)/, "");
-}
-
 function LogPage() {
   const qc = useQueryClient();
   const { status, storageMode, user } = useTrackerSession();
@@ -73,6 +75,13 @@ function LogPage() {
   const [screen, setScreen] = useState<Screen>({ kind: "day" });
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
   const { startTimer } = useRestTimer();
+  const { planDay } = Route.useSearch();
+  const { data: plan } = useQuery({
+    queryKey: ["user_plans", "active", mode, user?.id ?? "device"] as const,
+    enabled: ready && planDay !== undefined,
+    queryFn: () => getActivePlan(mode),
+  });
+  const planned = planDay !== undefined ? plan?.days[planDay] : undefined;
 
   function toggleExercise(name: string) {
     setExpandedExercises((prev) => ({
@@ -99,10 +108,19 @@ function LogPage() {
     onError: (error) => toast.error(error.message),
   });
 
+  const removeDay = useMutation({
+    mutationFn: (ids: string[]) => deleteWorkouts(mode, ids),
+    onSuccess: () => {
+      toast.success("Workout deleted");
+      void qc.invalidateQueries({ queryKey: ["workouts"] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
   function copyPreviousWorkout() {
     const prev = previousDayKey(rows, selectedKey);
-    if (!prev) { toast.error("No earlier workout to copy"); return; }
-    add.mutate(copySetsToDay(expandSets(rowsOnDay(rows, prev)), day), { onSuccess: () => toast.success("Workout copied 💪") });
+    if (!prev) { toast.error("No earlier workout to repeat"); return; }
+    add.mutate(copySetsToDay(expandSets(rowsOnDay(rows, prev)), day), { onSuccess: () => toast.success("Last workout added 💪") });
   }
 
   if (screen.kind === "picker") {
@@ -137,6 +155,7 @@ function LogPage() {
         day={day}
         rows={rows}
         saving={add.isPending}
+        defaultReps={planned?.exercises.find((e) => e.name === screen.exercise)?.reps}
         onBack={() => setScreen({ kind: "day" })}
         onAdd={(input, msg) => add.mutate(input, { onSuccess: () => toast.success(msg) })}
         onDelete={(id) => remove.mutate(id)}
@@ -159,6 +178,42 @@ function LogPage() {
         </Button>
       </div>
 
+      {ready && planned && planned.exercises.length > 0 && (
+        <section aria-label="Today's plan" className="space-y-3 rounded-3xl border border-primary/60 bg-card p-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wide text-primary">From your plan</p>
+              <h2 className="truncate text-lg font-bold">{planned.name}</h2>
+            </div>
+            <Button asChild variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground">
+              <Link to="/log" aria-label="Hide plan">
+                <X className="size-4" />
+              </Link>
+            </Button>
+          </div>
+          <ul className="space-y-1.5">
+            {planned.exercises.map((e, i) => {
+              const done = expandSets(dayRows.filter((r) => r.exercise_name === e.name)).length;
+              return (
+                <li key={`${e.name}-${i}`}>
+                  <button
+                    type="button"
+                    onClick={() => setScreen({ kind: "logger", exercise: e.name })}
+                    className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl bg-background/50 px-3 py-2.5 text-left text-sm"
+                  >
+                    <span className="truncate font-semibold">{e.name}</span>
+                    <span className={done >= e.sets ? "shrink-0 font-bold tabular-nums text-primary" : "shrink-0 font-semibold tabular-nums text-muted-foreground"}>
+                      {done}/{e.sets} sets x {e.reps}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {!ready || isLoading ? (
         <CenteredSpinner />
       ) : dayRows.length === 0 ? (
@@ -168,7 +223,7 @@ function LogPage() {
             <Play className="size-5" /> Start workout
           </Button>
           <Button variant="secondary" onClick={copyPreviousWorkout} disabled={add.isPending} className="h-12 w-full rounded-xl text-base font-bold">
-            {add.isPending ? <Spinner className="size-5" /> : <><Copy className="size-5" /> Copy previous workout</>}
+            {add.isPending ? <Spinner className="size-5" /> : <><RotateCcw className="size-5" /> Repeat last workout</>}
           </Button>
         </div>
       ) : (
@@ -238,6 +293,25 @@ function LogPage() {
               </div>
             );
           })}
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" disabled={removeDay.isPending} className="h-11 w-full rounded-xl text-muted-foreground hover:text-destructive">
+                <Trash2 className="size-4" /> Delete workout
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this workout?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  All {expandSets(dayRows).length} sets logged for {dayLabel(day)} will be removed. This can't be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={() => removeDay.mutate(dayRows.map((r) => r.id))}>Delete</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
           <div className="sticky bottom-20 z-10 pt-2">
             <Button
               onClick={() => setScreen({ kind: "picker" })}
@@ -321,6 +395,7 @@ function ExerciseLogger(props: {
   day: Date;
   rows: Workout[];
   saving: boolean;
+  defaultReps: number | undefined;
   onBack: () => void;
   onAdd: (input: Parameters<typeof addWorkoutRows>[1], message: string) => void;
   onDelete: (id: string) => void;
@@ -330,7 +405,7 @@ function ExerciseLogger(props: {
   const sets = expandSets(rowsOnDay(rows, key, exercise));
   const last = sets[sets.length - 1];
   const [weight, setWeight] = useState(last?.weight_kg ?? 20);
-  const [reps, setReps] = useState(last?.reps ?? 10);
+  const [reps, setReps] = useState(last?.reps ?? props.defaultReps ?? 10);
 
   function save() {
     if (reps < 1) { toast.error("Reps must be at least 1"); return; }

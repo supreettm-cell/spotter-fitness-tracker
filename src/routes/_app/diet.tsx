@@ -11,6 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { CenteredSpinner, Spinner } from "@/components/spinner";
 import { EmptyState } from "@/components/empty-state";
 import { goalPercent } from "@/lib/day";
+import { sanitizeDecimal } from "@/lib/number-input";
 import { useTrackerSession } from "@/components/tracker-session";
 import {
   addMeal,
@@ -37,10 +38,10 @@ export const Route = createFileRoute("/_app/diet")({
 
 const mealSchema = z.object({
   meal_name: z.string().trim().min(1, "Add a meal name").max(80),
-  protein_grams: z.coerce.number().int().min(0, "Protein can't be negative").max(500),
-  calories: z.coerce.number().int().min(0, "Calories can't be negative").max(10000),
+  protein_grams: z.coerce.number().min(0, "Protein can't be negative").max(500).transform((n) => Math.round(n)),
+  calories: z.coerce.number().min(0, "Calories can't be negative").max(10000).transform((n) => Math.round(n)),
 });
-const goalSchema = z.coerce.number().int().min(1, "Goal must be at least 1g").max(1000, "That's a lot of protein");
+const goalSchema = z.coerce.number().min(1, "Goal must be at least 1g").max(1000, "That's a lot of protein").transform((n) => Math.round(n));
 
 function DietPage() {
   const qc = useQueryClient();
@@ -157,7 +158,7 @@ function DietPage() {
             <Label htmlFor="goal" className="flex items-center gap-1">
               <Target className="size-4 text-primary" /> Daily goal (g)
             </Label>
-            <Input id="goal" type="number" inputMode="numeric" value={goalInput} onChange={(event) => setGoalInput(event.target.value)} className="h-11 rounded-xl" />
+            <Input id="goal" type="text" inputMode="decimal" value={goalInput} onChange={(event) => setGoalInput(sanitizeDecimal(event.target.value))} className="h-11 rounded-xl" />
           </div>
           <Button type="submit" variant="secondary" disabled={!ready || saveGoal.isPending} className="h-11 rounded-xl">
             {saveGoal.isPending ? <Spinner className="size-4" /> : "Save goal"}
@@ -173,11 +174,11 @@ function DietPage() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="protein">Protein (g)</Label>
-            <Input id="protein" type="number" inputMode="numeric" placeholder="40" value={meal.protein_grams} onChange={(event) => setMeal({ ...meal, protein_grams: event.target.value })} className="h-12 rounded-xl" />
+            <Input id="protein" type="text" inputMode="decimal" placeholder="40" value={meal.protein_grams} onChange={(event) => setMeal({ ...meal, protein_grams: sanitizeDecimal(event.target.value) })} className="h-12 rounded-xl" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="calories">kcal</Label>
-            <Input id="calories" type="number" inputMode="numeric" placeholder="500" value={meal.calories} onChange={(event) => setMeal({ ...meal, calories: event.target.value })} className="h-12 rounded-xl" />
+            <Input id="calories" type="text" inputMode="decimal" placeholder="500" value={meal.calories} onChange={(event) => setMeal({ ...meal, calories: sanitizeDecimal(event.target.value) })} className="h-12 rounded-xl" />
           </div>
         </div>
         <Button type="submit" disabled={!ready || addMealMutation.isPending} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">

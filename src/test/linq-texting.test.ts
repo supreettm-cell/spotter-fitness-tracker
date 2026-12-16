@@ -349,3 +349,95 @@ describe("Spotter Linq texting", () => {
     expect(res1.status).toBe(200);
   });
 });
+
+describe("sanitized DB diagnostic logging", () => {
+  it("logs context and code without exposing sensitive data in message or hint", async () => {
+    const { processSpotterTurn, recordOutgoingTurn } = await import("@/lib/text-turns");
+    const { handleTurnsGet } = await import("@/routes/api/turns");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const dbError = {
+        code: "42703",
+        message: "column parsed does not exist; canary_message_secret",
+        hint: "Check schema; canary_hint_secret",
+      };
+      const failingDb = {
+        from: (table: string) => ({
+          upsert: async () => ({ error: dbError }),
+          insert: async () => ({ error: dbError }),
+          select: () => ({
+            order: () => ({
+              limit: async () => ({ data: null, error: dbError }),
+            }),
+          }),
+        }),
+      } as unknown as SupabaseClient;
+
+      await processSpotterTurn({
+        senderHash: "u_sensitive_hash_1234",
+        text: "START",
+        db: failingDb,
+      });
+
+      await processSpotterTurn({
+        senderHash: "u_sensitive_hash_1234",
+        text: "squat 3x8 50kg",
+        db: failingDb,
+      });
+
+      await recordOutgoingTurn({
+        senderHash: "u_sensitive_hash_1234",
+        reply: "Logged squat",
+        parsed: { kind: "workout", exercise: "squat", sets: 3, reps: 8, weight: 50, unit: "kg" },
+        db: failingDb,
+      });
+
+      const turnsRes = await handleTurnsGet(failingDb);
+      expect(turnsRes.status).toBe(500);
+
+      const contexts = errSpy.mock.calls.map((c) => (c[1] as { context: string }).context);
+      expect(contexts).toEqual([
+        "text_users.upsert",
+        "chat_turns.insert.in",
+        "chat_turns.insert.out_deferred",
+        "chat_turns.select",
+      ]);
+
+      const serialized = JSON.stringify(errSpy.mock.calls);
+      expect(serialized).not.toContain("u_sensitive_hash_1234");
+      expect(serialized).not.toContain("secret_body_text");
+      expect(serialized).not.toContain("squat 3x8 50kg");
+      expect(serialized).not.toContain("canary_message_secret");
+      expect(serialized).not.toContain("canary_hint_secret");
+      expect(serialized).toContain("42703");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("does not log expected 23505 duplicate-webhook errors", async () => {
+    const { processSpotterTurn } = await import("@/lib/text-turns");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const dupDb = {
+        from: () => ({
+          insert: async () => ({ error: { code: "23505", message: "duplicate key" } }),
+        }),
+      } as unknown as SupabaseClient;
+
+      const result = await processSpotterTurn({
+        senderHash: "u_dup_hash",
+        text: "squat 3x8 50kg",
+        webhookId: "msg_dup_1",
+        db: dupDb,
+      });
+
+      expect(result.duplicate).toBe(true);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

@@ -30,6 +30,17 @@ function clampBody(text: string): string {
   return text.slice(0, 500);
 }
 
+export function logTextDbError(
+  context: string,
+  error: { code?: string; message?: string; hint?: string } | null | undefined,
+): void {
+  if (!error) return;
+  console.error("[text-db]", {
+    context,
+    code: error.code ?? null,
+  });
+}
+
 export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
   const { parsed, reply } = parseSpotterText(input.text);
   let finalReply = reply;
@@ -40,6 +51,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       .from("text_users")
       .upsert({ phone_hash: input.senderHash }, { onConflict: "phone_hash" });
     if (userErr) {
+      logTextDbError("text_users.upsert", userErr);
       saved = false;
       finalReply = "Sorry, couldn't save your signup right now. Please try again.";
     }
@@ -61,6 +73,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       if (input.webhookId && (inErr as { code?: string }).code === "23505") {
         return { reply: "", parsed, saved: false, duplicate: true };
       }
+      logTextDbError("chat_turns.insert.in", inErr);
       saved = false;
       finalReply = "Sorry, couldn't save your message right now. Please try again.";
     }
@@ -74,6 +87,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       parsed,
     });
     if (outErr) {
+      logTextDbError("chat_turns.insert.out", outErr);
       saved = false;
       finalReply = "Sorry, couldn't save the reply right now. Please try again.";
     }
@@ -105,5 +119,8 @@ export async function recordOutgoingTurn(params: {
     row.webhook_id = params.webhookId;
   }
   const { error } = await params.db.from("chat_turns").insert(row);
+  if (error) {
+    logTextDbError("chat_turns.insert.out_deferred", error);
+  }
   return !error;
 }

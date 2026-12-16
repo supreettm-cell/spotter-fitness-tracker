@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
+import { logTextDbError } from "@/lib/text-turns";
 
 function summarizeTurn(direction: string, parsed: unknown): string {
   const kind =
@@ -42,6 +43,7 @@ export async function handleTurnsGet(db?: SupabaseClient): Promise<Response> {
     .limit(5);
 
   if (error) {
+    logTextDbError("chat_turns.select", error);
     return Response.json({ error: "Failed to load turns" }, { status: 500 });
   }
 

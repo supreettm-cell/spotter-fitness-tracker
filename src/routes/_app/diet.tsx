@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Drumstick, Plus, Target, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { LinkTextsButton } from "@/components/link-texts-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -125,9 +126,12 @@ function DietPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Protein</h1>
-        <p className="text-muted-foreground">Fuel the gains.</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold">Protein</h1>
+          <p className="text-muted-foreground">Fuel the gains.</p>
+        </div>
+        <LinkTextsButton mode={mode} ready={ready} />
       </div>
 
       <section className="space-y-4 rounded-3xl bg-card p-5">

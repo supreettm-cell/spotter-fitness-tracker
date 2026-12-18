@@ -1,0 +1,251 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { processSpotterTurn } from "@/lib/text-turns";
+import { handleTextSyncGet, resetTextSyncRateLimit } from "@/routes/api/text-sync";
+import { handleTextSyncAckPost } from "@/routes/api/text-sync/ack";
+
+interface FakeUserRow {
+  phone_hash: string;
+  link_code: string | null;
+}
+
+interface FakeTurnRow {
+  id: string;
+  sender_hash: string;
+  direction: "in" | "out";
+  body: string;
+  parsed: unknown;
+  created_at: string;
+  synced_at: string | null;
+}
+
+function createSyncMockDb(initial?: { users?: FakeUserRow[]; turns?: FakeTurnRow[] }) {
+  const users: FakeUserRow[] = [...(initial?.users ?? [])];
+  const turns: FakeTurnRow[] = [...(initial?.turns ?? [])];
+
+  const db = {
+    from(table: string) {
+      if (table === "text_users") {
+        let eqCol = "";
+        let eqVal = "";
+        const builder = {
+          select() {
+            return builder;
+          },
+          eq(col: string, val: string) {
+            eqCol = col;
+            eqVal = val;
+            return builder;
+          },
+          async maybeSingle() {
+            const found = users.find((u) => (u as Record<string, unknown>)[eqCol] === eqVal) ?? null;
+            return { data: found, error: null };
+          },
+          async upsert(row: FakeUserRow) {
+            const idx = users.findIndex((u) => u.phone_hash === row.phone_hash);
+            if (idx >= 0) {
+              users[idx] = { ...users[idx], ...row };
+            } else {
+              users.push(row);
+            }
+            return { error: null };
+          },
+        };
+        return builder;
+      }
+
+      if (table === "chat_turns") {
+        let filters: Array<(t: FakeTurnRow) => boolean> = [];
+        let updatePatch: Partial<FakeTurnRow> | null = null;
+
+        const builder = {
+          select() {
+            return builder;
+          },
+          eq(col: string, val: unknown) {
+            filters.push((t) => (t as unknown as Record<string, unknown>)[col] === val);
+            return builder;
+          },
+          is(col: string, val: unknown) {
+            filters.push((t) => (t as unknown as Record<string, unknown>)[col] === val);
+            return builder;
+          },
+          in(col: string, vals: unknown[]) {
+            filters.push((t) => vals.includes((t as unknown as Record<string, unknown>)[col]));
+            if (updatePatch) {
+              for (const t of turns) {
+                if (filters.every((fn) => fn(t))) {
+                  Object.assign(t, updatePatch);
+                }
+              }
+              return Promise.resolve({ error: null });
+            }
+            return builder;
+          },
+          order() {
+            const data = turns.filter((t) => filters.every((fn) => fn(t)));
+            return Promise.resolve({ data, error: null });
+          },
+          update(patch: Partial<FakeTurnRow>) {
+            updatePatch = patch;
+            return builder;
+          },
+          async insert(row: Omit<FakeTurnRow, "id" | "created_at" | "synced_at">) {
+            turns.push({
+              id: `turn_${turns.length + 1}`,
+              created_at: new Date().toISOString(),
+              synced_at: null,
+              ...row,
+            });
+            return { error: null };
+          },
+        };
+        return builder;
+      }
+
+      throw new Error(`Unexpected table ${table}`);
+    },
+  } as unknown as SupabaseClient;
+
+  return { db, users, turns };
+}
+
+describe("text-sync", () => {
+  beforeEach(() => {
+    resetTextSyncRateLimit();
+  });
+
+  it("creates a 6-char link code on START and includes it in the welcome reply", async () => {
+    const { db, users } = createSyncMockDb();
+    const res = await processSpotterTurn({
+      senderHash: "u_alice",
+      text: "START",
+      db,
+    });
+
+    expect(res.saved).toBe(true);
+    expect(users).toHaveLength(1);
+    const code = users[0].link_code;
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(res.reply).toContain(`Your link code is ${code}. Enter it in the app under Link texts.`);
+  });
+
+  it("replies with the sender's link code on LINK", async () => {
+    const { db } = createSyncMockDb({
+      users: [{ phone_hash: "u_alice", link_code: "ABC234" }],
+    });
+    const res = await processSpotterTurn({
+      senderHash: "u_alice",
+      text: "LINK",
+      db,
+    });
+
+    expect(res.saved).toBe(true);
+    expect(res.parsed.kind).toBe("link");
+    expect(res.reply).toBe("Your link code is ABC234. Enter it in the app under Link texts.");
+  });
+
+  it("GET /api/text-sync returns only that code's unsynced workout/food items and 404 for unknown", async () => {
+    const { db } = createSyncMockDb({
+      users: [
+        { phone_hash: "u_alice", link_code: "ABC234" },
+        { phone_hash: "u_bob", link_code: "XYZ789" },
+      ],
+      turns: [
+        {
+          id: "t1",
+          sender_hash: "u_alice",
+          direction: "in",
+          body: "squat 3x8 50kg",
+          parsed: { kind: "workout", exercise: "squat", sets: 3, reps: 8, weight: 50, unit: "kg" },
+          created_at: "2026-12-18T00:00:00Z",
+          synced_at: null,
+        },
+        {
+          id: "t2",
+          sender_hash: "u_alice",
+          direction: "in",
+          body: "START",
+          parsed: { kind: "start" },
+          created_at: "2026-12-18T00:00:00Z",
+          synced_at: null,
+        },
+        {
+          id: "t3",
+          sender_hash: "u_alice",
+          direction: "in",
+          body: "2 eggs",
+          parsed: { kind: "food", items: [{ name: "eggs", quantity: 2 }] },
+          created_at: "2026-12-18T00:01:00Z",
+          synced_at: "2026-12-18T00:02:00Z",
+        },
+        {
+          id: "t4",
+          sender_hash: "u_bob",
+          direction: "in",
+          body: "bench 3x5 60kg",
+          parsed: { kind: "workout", exercise: "bench", sets: 3, reps: 5, weight: 60, unit: "kg" },
+          created_at: "2026-12-18T00:00:00Z",
+          synced_at: null,
+        },
+      ],
+    });
+
+    const okRes = await handleTextSyncGet(
+      new Request("http://localhost/api/text-sync?code=ABC234"),
+      db,
+    );
+    expect(okRes.status).toBe(200);
+    const body = (await okRes.json()) as { items: Array<{ id: string; kind: string }> };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0].id).toBe("t1");
+    expect(body.items[0].kind).toBe("workout");
+
+    const notFoundRes = await handleTextSyncGet(
+      new Request("http://localhost/api/text-sync?code=NOPE99"),
+      db,
+    );
+    expect(notFoundRes.status).toBe(404);
+  });
+
+  it("POST /api/text-sync/ack marks only that code's turns as synced", async () => {
+    const { db, turns } = createSyncMockDb({
+      users: [
+        { phone_hash: "u_alice", link_code: "ABC234" },
+        { phone_hash: "u_bob", link_code: "XYZ789" },
+      ],
+      turns: [
+        {
+          id: "t1",
+          sender_hash: "u_alice",
+          direction: "in",
+          body: "squat 3x8 50kg",
+          parsed: { kind: "workout", exercise: "squat", sets: 3, reps: 8, weight: 50, unit: "kg" },
+          created_at: "2026-12-18T00:00:00Z",
+          synced_at: null,
+        },
+        {
+          id: "t2",
+          sender_hash: "u_bob",
+          direction: "in",
+          body: "bench 3x5 60kg",
+          parsed: { kind: "workout", exercise: "bench", sets: 3, reps: 5, weight: 60, unit: "kg" },
+          created_at: "2026-12-18T00:00:00Z",
+          synced_at: null,
+        },
+      ],
+    });
+
+    const ackRes = await handleTextSyncAckPost(
+      new Request("http://localhost/api/text-sync/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: "ABC234", ids: ["t1", "t2"] }),
+      }),
+      db,
+    );
+    expect(ackRes.status).toBe(200);
+    expect(turns.find((t) => t.id === "t1")?.synced_at).not.toBeNull();
+    expect(turns.find((t) => t.id === "t2")?.synced_at).toBeNull();
+  });
+});

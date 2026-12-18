@@ -4,23 +4,23 @@
 
 ​Auth: Email/password signup and login using the connected Supabase Auth. Protect all app routes; include a logout button in the top header.
 
- ​Navigation: Mobile-first container (max-w-md mx-auto) with a sticky bottom navigation bar featuring 4 tabs: Log, Diet, Progress, and Plan.
+​Navigation: Mobile-first container (max-w-md mx-auto) with a sticky bottom navigation bar featuring 4 tabs: Log, Diet, Progress, and Plan.
 
- ​Supabase Schema & RLS: Create three tables with Row Level Security enabled (auth.uid() = user_id for all CRUD policies):
+​Supabase Schema & RLS: Create three tables with Row Level Security enabled (auth.uid() = user_id for all CRUD policies):
 
- ​workouts: id (uuid, pk), user_id (uuid, fk to auth.users), exercise_name (text), sets (int), reps (int), weight_kg (numeric), created_at (timestamptz, default now).
+​workouts: id (uuid, pk), user_id (uuid, fk to auth.users), exercise_name (text), sets (int), reps (int), weight_kg (numeric), created_at (timestamptz, default now).
 
- ​meals: id (uuid, pk), user_id (uuid, fk to auth.users), meal_name (text), protein_grams (int), created_at (timestamptz, default now).
+​meals: id (uuid, pk), user_id (uuid, fk to auth.users), meal_name (text), protein_grams (int), created_at (timestamptz, default now).
 
- ​user_settings: user_id (uuid, pk, fk to auth.users), daily_protein_goal (int, default 120).
+​user_settings: user_id (uuid, pk, fk to auth.users), daily_protein_goal (int, default 120).
 
- ​Log Tab: Form to add exercise_name, sets, reps, and weight_kg. List today’s logged workouts below with a delete icon button per item.
+​Log Tab: Form to add exercise_name, sets, reps, and weight_kg. List today’s logged workouts below with a delete icon button per item.
 
- ​Diet Tab: Editable daily protein goal input (upserts user_settings), a visual progress bar showing today's total protein_grams vs. goal, a form to add meal_name and protein_grams, and today's meal list with delete buttons.
+​Diet Tab: Editable daily protein goal input (upserts user_settings), a visual progress bar showing today's total protein_grams vs. goal, a form to add meal_name and protein_grams, and today's meal list with delete buttons.
 
 ​Progress & Plan Tabs: Clean "Coming Soon" placeholder cards for workout charts (Progress) and AI workout plans (Plan).
 
- ​States & Exclusions: Include loading spinners and helpful empty states. Do not include AI features, photo uploads, payments, SMS/texting, or push notifications.
+​States & Exclusions: Include loading spinners and helpful empty states. Do not include AI features, photo uploads, payments, SMS/texting, or push notifications.
 
 This project was built with [Lovable](https://lovable.dev).
 

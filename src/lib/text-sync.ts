@@ -1,0 +1,121 @@
+import { addMeal, addWorkoutRows, type TrackerMode } from "@/lib/tracker-store";
+
+export const LINK_CODE_STORAGE_KEY = "spotter:text-link-code";
+
+export function getSavedLinkCode(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(LINK_CODE_STORAGE_KEY)?.trim().toUpperCase();
+  return raw && /^[A-Z2-9]{6}$/.test(raw) ? raw : null;
+}
+
+export function saveLinkCode(code: string): string {
+  const normalized = code.trim().toUpperCase();
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(LINK_CODE_STORAGE_KEY, normalized);
+  }
+  return normalized;
+}
+
+export function clearSavedLinkCode(): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem(LINK_CODE_STORAGE_KEY);
+  }
+}
+
+const FOOD_NUTRITION_TABLE: Array<{ pattern: RegExp; protein_grams: number; calories: number }> = [
+  { pattern: /\begg(s)?\b/i, protein_grams: 6, calories: 70 },
+  { pattern: /\bdal\b/i, protein_grams: 9, calories: 150 },
+  { pattern: /\brice\b/i, protein_grams: 4, calories: 200 },
+  { pattern: /\b(chapati|roti)\b/i, protein_grams: 3, calories: 100 },
+  { pattern: /\bpaneer\b/i, protein_grams: 18, calories: 265 },
+  { pattern: /\bchicken\b/i, protein_grams: 27, calories: 165 },
+  { pattern: /\bmilk\b/i, protein_grams: 8, calories: 120 },
+  { pattern: /\bbanana\b/i, protein_grams: 1, calories: 105 },
+  { pattern: /\bwhey\b/i, protein_grams: 24, calories: 120 },
+];
+
+export function lookupFoodNutrition(name: string): { protein_grams: number; calories: number } {
+  for (const entry of FOOD_NUTRITION_TABLE) {
+    if (entry.pattern.test(name)) {
+      return { protein_grams: entry.protein_grams, calories: entry.calories };
+    }
+  }
+  return { protein_grams: 0, calories: 0 };
+}
+
+interface SyncWorkoutParsed {
+  kind: "workout";
+  exercise: string;
+  sets: number;
+  reps: number;
+  weight: number | null;
+  unit: "kg" | "lb" | null;
+}
+
+interface SyncFoodParsed {
+  kind: "food";
+  items: Array<{ name: string; quantity: number; unit?: string }>;
+}
+
+interface SyncTurnItem {
+  id: string;
+  kind: "workout" | "food";
+  parsed: SyncWorkoutParsed | SyncFoodParsed;
+  created_at: string;
+}
+
+export async function syncTextedItems(
+  mode: TrackerMode,
+  code: string,
+): Promise<{ syncedCount: number; invalidCode: boolean }> {
+  const res = await fetch(`/api/text-sync?code=${encodeURIComponent(code)}`);
+  if (res.status === 404) {
+    return { syncedCount: 0, invalidCode: true };
+  }
+  if (!res.ok) {
+    return { syncedCount: 0, invalidCode: false };
+  }
+
+  const data = (await res.json()) as { items?: SyncTurnItem[] };
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (items.length === 0) {
+    return { syncedCount: 0, invalidCode: false };
+  }
+
+  for (const item of items) {
+    if (item.kind === "workout") {
+      const p = item.parsed as SyncWorkoutParsed;
+      const rawWeight = p.weight ?? 0;
+      const weightKg =
+        p.unit === "lb" ? Math.round(rawWeight * 0.453592 * 10) / 10 : rawWeight;
+      const setCount = Math.max(1, p.sets || 1);
+      const reps = Math.max(1, p.reps || 1);
+      const rows = Array.from({ length: setCount }, () => ({
+        exercise_name: p.exercise || "Workout",
+        sets: 1,
+        reps,
+        weight_kg: Math.max(0, weightKg),
+      }));
+      await addWorkoutRows(mode, rows);
+    } else if (item.kind === "food") {
+      const p = item.parsed as SyncFoodParsed;
+      for (const food of p.items ?? []) {
+        const qty = Math.max(1, food.quantity || 1);
+        const base = lookupFoodNutrition(food.name);
+        await addMeal(mode, {
+          meal_name: qty > 1 ? `${qty} ${food.name}` : food.name,
+          protein_grams: Math.round(base.protein_grams * qty),
+          calories: Math.round(base.calories * qty),
+        });
+      }
+    }
+  }
+
+  await fetch("/api/text-sync/ack", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, ids: items.map((i) => i.id) }),
+  });
+
+  return { syncedCount: items.length, invalidCode: false };
+}

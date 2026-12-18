@@ -14,6 +14,14 @@ function createMockDb(existingWebhookId?: string) {
     from(table: string) {
       if (table === "text_users") {
         return {
+          select: () => ({
+            eq: (_col: string, val: string) => ({
+              maybeSingle: async () => ({
+                data: upsertedUsers.find((u) => u.phone_hash === val) ?? null,
+                error: null,
+              }),
+            }),
+          }),
           upsert: vi.fn(async (row: Record<string, unknown>) => {
             upsertedUsers.push(row);
             return { error: null };
@@ -367,6 +375,9 @@ describe("sanitized DB diagnostic logging", () => {
           upsert: async () => ({ error: dbError }),
           insert: async () => ({ error: dbError }),
           select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: null, error: null }),
+            }),
             order: () => ({
               limit: async () => ({ data: null, error: dbError }),
             }),

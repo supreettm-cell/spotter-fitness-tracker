@@ -48,7 +48,6 @@ function Page() {
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-bold">Progress</h1>
-
       <section className="space-y-4 rounded-3xl bg-card p-5">
         <h2 className="text-lg font-bold">Top weight per day</h2>
         {exercises.length === 0 ? (

@@ -14,9 +14,15 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Optional sign in — Spotter" },
-      { name: "description", content: "Sign in or add an email account to your Spotter guest profile." },
+      {
+        name: "description",
+        content: "Sign in or add an email account to your Spotter guest profile.",
+      },
       { property: "og:title", content: "Optional sign in — Spotter" },
-      { property: "og:description", content: "Sign in or add an email account to your Spotter guest profile." },
+      {
+        property: "og:description",
+        content: "Sign in or add an email account to your Spotter guest profile.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -100,7 +106,9 @@ function AuthPage() {
           </div>
         </div>
         <Button asChild variant="ghost" size="sm" className="gap-1">
-          <Link to="/log"><ArrowLeft className="size-4" /> Back</Link>
+          <Link to="/log">
+            <ArrowLeft className="size-4" /> Back
+          </Link>
         </Button>
       </div>
 
@@ -110,15 +118,26 @@ function AuthPage() {
         <div className="rounded-3xl bg-card p-6 text-center">
           <h1 className="text-2xl font-bold">Check your inbox 📬</h1>
           <p className="mt-2 text-muted-foreground">
-            We sent a confirmation link to <span className="font-semibold text-foreground">{email}</span>.
-            {guestUser?.is_anonymous ? " Confirm it to finish adding email sign-in to your guest profile." : " Tap it to start tracking."}
+            We sent a confirmation link to{" "}
+            <span className="font-semibold text-foreground">{email}</span>.
+            {guestUser?.is_anonymous
+              ? " Confirm it to finish adding email sign-in to your guest profile."
+              : " Tap it to start tracking."}
           </p>
-          <Button asChild variant="ghost" className="mt-4"><Link to="/log">Back to the tracker</Link></Button>
+          <Button asChild variant="ghost" className="mt-4">
+            <Link to="/log">Back to the tracker</Link>
+          </Button>
         </div>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4 rounded-3xl bg-card p-6">
           <div>
-            <h1 className="text-2xl font-bold">{mode === "login" ? "Sign in" : guestUser?.is_anonymous ? "Add an email account" : "Create your account"}</h1>
+            <h1 className="text-2xl font-bold">
+              {mode === "login"
+                ? "Sign in"
+                : guestUser?.is_anonymous
+                  ? "Add an email account"
+                  : "Create your account"}
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {guestUser?.is_anonymous && mode === "signup"
                 ? "Keep your guest history and make sign-in available on other devices."
@@ -127,7 +146,14 @@ function AuthPage() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="h-12 rounded-xl" />
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="h-12 rounded-xl"
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="password">Password</Label>
@@ -140,13 +166,33 @@ function AuthPage() {
               className="h-12 rounded-xl"
             />
           </div>
-          <Button type="submit" disabled={busy} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
-            {busy ? <Spinner className="size-5 text-primary-foreground" /> : mode === "login" ? "Sign in" : guestUser?.is_anonymous ? "Add email & password" : "Sign up"}
+          <Button
+            type="submit"
+            disabled={busy}
+            className="h-12 w-full rounded-xl text-base font-bold shadow-glow"
+          >
+            {busy ? (
+              <Spinner className="size-5 text-primary-foreground" />
+            ) : mode === "login" ? (
+              "Sign in"
+            ) : guestUser?.is_anonymous ? (
+              "Add email & password"
+            ) : (
+              "Sign up"
+            )}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             {mode === "login" ? "Need an email account?" : "Already have an account?"}{" "}
-            <button type="button" className="font-semibold text-primary" onClick={() => setMode(mode === "login" ? "signup" : "login")}>
-              {mode === "login" ? guestUser?.is_anonymous ? "Add email to guest profile" : "Create one" : "Sign in"}
+            <button
+              type="button"
+              className="font-semibold text-primary"
+              onClick={() => setMode(mode === "login" ? "signup" : "login")}
+            >
+              {mode === "login"
+                ? guestUser?.is_anonymous
+                  ? "Add email to guest profile"
+                  : "Create one"
+                : "Sign in"}
             </button>
           </p>
         </form>

@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { StorageMode } from "@/lib/tracker-store";
@@ -10,7 +18,11 @@ type TrackerSession =
 const SessionContext = createContext<TrackerSession | undefined>(undefined);
 
 export function TrackerSessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<TrackerSession>({ status: "loading", storageMode: null, user: null });
+  const [session, setSession] = useState<TrackerSession>({
+    status: "loading",
+    storageMode: null,
+    user: null,
+  });
   const starting = useRef(false);
   const mounted = useRef(false);
 
@@ -29,8 +41,10 @@ export function TrackerSessionProvider({ children }: { children: ReactNode }) {
       }
 
       const { data, error } = await supabase.auth.signInAnonymously();
-      if (error || !data.session?.user) throw error ?? new Error("Anonymous sign-in is unavailable");
-      if (mounted.current) setSession({ status: "ready", storageMode: "cloud", user: data.session.user });
+      if (error || !data.session?.user)
+        throw error ?? new Error("Anonymous sign-in is unavailable");
+      if (mounted.current)
+        setSession({ status: "ready", storageMode: "cloud", user: data.session.user });
     } catch {
       // If anonymous auth is unavailable, the tracker uses persistent device storage instead.
       if (mounted.current) setSession({ status: "ready", storageMode: "local", user: null });

@@ -1,9 +1,56 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSpotterText, type ParsedMessage } from "./text-parser";
 import { sendTelemetry } from "./text-telemetry";
 
 export const DEMO_SENDER_HASH = "u_demo00000000000000000000";
+
+const LINK_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789";
+
+export function generateLinkCode(): string {
+  let code = "";
+  for (let i = 0; i < 6; i++) {
+    code += LINK_CODE_ALPHABET[randomInt(LINK_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+export async function ensureLinkCode(
+  db: SupabaseClient,
+  senderHash: string,
+): Promise<{ code: string | null; error: { code?: string; message?: string; hint?: string } | null }> {
+  const { data: existing, error: selectErr } = await db
+    .from("text_users")
+    .select("link_code")
+    .eq("phone_hash", senderHash)
+    .maybeSingle();
+
+  if (selectErr) {
+    return { code: null, error: selectErr };
+  }
+
+  const existingCode = (existing as { link_code?: string | null } | null)?.link_code;
+  if (existingCode) {
+    return { code: existingCode, error: null };
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateLinkCode();
+    const { error: upsertErr } = await db
+      .from("text_users")
+      .upsert({ phone_hash: senderHash, link_code: candidate }, { onConflict: "phone_hash" });
+
+    if (!upsertErr) {
+      return { code: candidate, error: null };
+    }
+    if ((upsertErr as { code?: string }).code === "23505") {
+      continue;
+    }
+    return { code: null, error: upsertErr };
+  }
+
+  return { code: null, error: { message: "Failed to generate unique link code" } };
+}
 
 export function hashSender(phone: string, secret?: string): string {
   const hmacSecret = (secret ?? process.env["SENDER_HASH_SECRET"] ?? "").trim();
@@ -47,13 +94,22 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   let saved = true;
 
   if (parsed.kind === "start") {
-    const { error: userErr } = await input.db
-      .from("text_users")
-      .upsert({ phone_hash: input.senderHash }, { onConflict: "phone_hash" });
-    if (userErr) {
+    const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
+    if (userErr || !code) {
       logTextDbError("text_users.upsert", userErr);
       saved = false;
       finalReply = "Sorry, couldn't save your signup right now. Please try again.";
+    } else {
+      finalReply = `${reply} Your link code is ${code}. Enter it in the app under Link texts.`;
+    }
+  } else if (parsed.kind === "link") {
+    const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
+    if (userErr || !code) {
+      logTextDbError("text_users.link_code", userErr);
+      saved = false;
+      finalReply = "Sorry, couldn't look up your link code right now. Please try again.";
+    } else {
+      finalReply = `Your link code is ${code}. Enter it in the app under Link texts.`;
     }
   }
 

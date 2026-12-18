@@ -84,10 +84,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Spotter — Text your sets, hit your protein" },
-      { name: "description", content: "Spotter is a simple gym and protein tracker for college students." },
+      {
+        name: "description",
+        content: "Spotter is a simple gym and protein tracker for college students.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Spotter — Text your sets, hit your protein" },
-      { property: "og:description", content: "Spotter is a simple gym and protein tracker for college students." },
+      {
+        property: "og:description",
+        content: "Spotter is a simple gym and protein tracker for college students.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

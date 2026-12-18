@@ -18,8 +18,10 @@ import { Route as AppPlanRouteImport } from './routes/_app/plan'
 import { Route as AppProgressRouteImport } from './routes/_app/progress'
 import { Route as ApiBrainRouteImport } from './routes/api/brain'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiTextSyncRouteImport } from './routes/api/text-sync'
 import { Route as ApiTurnsRouteImport } from './routes/api/turns'
 import { Route as ApiLinqWebhookRouteImport } from './routes/api/linq/webhook'
+import { Route as ApiTextSyncAckRouteImport } from './routes/api/text-sync/ack'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -65,6 +67,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTextSyncRoute = ApiTextSyncRouteImport.update({
+  id: '/api/text-sync',
+  path: '/api/text-sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTurnsRoute = ApiTurnsRouteImport.update({
   id: '/api/turns',
   path: '/api/turns',
@@ -74,6 +81,11 @@ const ApiLinqWebhookRoute = ApiLinqWebhookRouteImport.update({
   id: '/api/linq/webhook',
   path: '/api/linq/webhook',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTextSyncAckRoute = ApiTextSyncAckRouteImport.update({
+  id: '/ack',
+  path: '/ack',
+  getParentRoute: () => ApiTextSyncRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -85,8 +97,10 @@ export interface FileRoutesByFullPath {
   '/progress': typeof AppProgressRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/text-sync': typeof ApiTextSyncRouteWithChildren
   '/api/turns': typeof ApiTurnsRoute
   '/api/linq/webhook': typeof ApiLinqWebhookRoute
+  '/api/text-sync/ack': typeof ApiTextSyncAckRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -97,8 +111,10 @@ export interface FileRoutesByTo {
   '/progress': typeof AppProgressRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/text-sync': typeof ApiTextSyncRouteWithChildren
   '/api/turns': typeof ApiTurnsRoute
   '/api/linq/webhook': typeof ApiLinqWebhookRoute
+  '/api/text-sync/ack': typeof ApiTextSyncAckRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -111,8 +127,10 @@ export interface FileRoutesById {
   '/_app/progress': typeof AppProgressRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/text-sync': typeof ApiTextSyncRouteWithChildren
   '/api/turns': typeof ApiTurnsRoute
   '/api/linq/webhook': typeof ApiLinqWebhookRoute
+  '/api/text-sync/ack': typeof ApiTextSyncAckRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -125,8 +143,10 @@ export interface FileRouteTypes {
     | '/progress'
     | '/api/brain'
     | '/api/health'
+    | '/api/text-sync'
     | '/api/turns'
     | '/api/linq/webhook'
+    | '/api/text-sync/ack'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -137,8 +157,10 @@ export interface FileRouteTypes {
     | '/progress'
     | '/api/brain'
     | '/api/health'
+    | '/api/text-sync'
     | '/api/turns'
     | '/api/linq/webhook'
+    | '/api/text-sync/ack'
   id:
     | '__root__'
     | '/'
@@ -150,8 +172,10 @@ export interface FileRouteTypes {
     | '/_app/progress'
     | '/api/brain'
     | '/api/health'
+    | '/api/text-sync'
     | '/api/turns'
     | '/api/linq/webhook'
+    | '/api/text-sync/ack'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -160,6 +184,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   ApiBrainRoute: typeof ApiBrainRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiTextSyncRoute: typeof ApiTextSyncRouteWithChildren
   ApiTurnsRoute: typeof ApiTurnsRoute
   ApiLinqWebhookRoute: typeof ApiLinqWebhookRoute
 }
@@ -229,6 +254,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/text-sync': {
+      id: '/api/text-sync'
+      path: '/api/text-sync'
+      fullPath: '/api/text-sync'
+      preLoaderRoute: typeof ApiTextSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/turns': {
       id: '/api/turns'
       path: '/api/turns'
@@ -242,6 +274,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/linq/webhook'
       preLoaderRoute: typeof ApiLinqWebhookRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/text-sync/ack': {
+      id: '/api/text-sync/ack'
+      path: '/ack'
+      fullPath: '/api/text-sync/ack'
+      preLoaderRoute: typeof ApiTextSyncAckRouteImport
+      parentRoute: typeof ApiTextSyncRoute
     }
   }
 }
@@ -264,12 +303,25 @@ const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
   AppRouteRouteChildren,
 )
 
+interface ApiTextSyncRouteChildren {
+  ApiTextSyncAckRoute: typeof ApiTextSyncAckRoute
+}
+
+const ApiTextSyncRouteChildren: ApiTextSyncRouteChildren = {
+  ApiTextSyncAckRoute: ApiTextSyncAckRoute,
+}
+
+const ApiTextSyncRouteWithChildren = ApiTextSyncRoute._addFileChildren(
+  ApiTextSyncRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRouteRoute: AppRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiBrainRoute: ApiBrainRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiTextSyncRoute: ApiTextSyncRouteWithChildren,
   ApiTurnsRoute: ApiTurnsRoute,
   ApiLinqWebhookRoute: ApiLinqWebhookRoute,
 }

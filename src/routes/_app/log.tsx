@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Dumbbell, Minus, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import { LinkTextsButton } from "@/components/link-texts-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CenteredSpinner, Spinner } from "@/components/spinner";
@@ -168,6 +169,9 @@ function LogPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center justify-end">
+        <LinkTextsButton mode={mode} ready={ready} />
+      </div>
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-3xl bg-card p-2">
         <Button variant="ghost" size="icon" aria-label="Previous day" onClick={() => setDay(addDays(day, -1))}>
           <ChevronLeft className="size-6" />

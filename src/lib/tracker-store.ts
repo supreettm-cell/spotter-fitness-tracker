@@ -144,12 +144,19 @@ export async function getProteinGoal(mode: StorageMode): Promise<number> {
     return Number.isInteger(value) && value > 0 ? value : DEFAULT_PROTEIN_GOAL;
   }
 
-  const { data, error } = await supabase.from("user_settings").select("daily_protein_goal").maybeSingle();
+  const { data, error } = await supabase
+    .from("user_settings")
+    .select("daily_protein_goal")
+    .maybeSingle();
   if (error) throw error;
   return data?.daily_protein_goal ?? DEFAULT_PROTEIN_GOAL;
 }
 
-export async function saveProteinGoal(mode: StorageMode, userId: string | undefined, goal: number): Promise<void> {
+export async function saveProteinGoal(
+  mode: StorageMode,
+  userId: string | undefined,
+  goal: number,
+): Promise<void> {
   if (mode === "local") {
     localStorage.setItem(GOAL_KEY, String(goal));
     return;

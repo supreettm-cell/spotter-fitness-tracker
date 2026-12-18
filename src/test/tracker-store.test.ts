@@ -26,7 +26,9 @@ describe("on-device tracker fallback", () => {
     expect(first).toBeDefined();
     if (!first) return;
     await deleteWorkout("local", first.id);
-    expect((await listTodayWorkouts("local")).map((workout) => workout.exercise_name)).toEqual(["Bench press"]);
+    expect((await listTodayWorkouts("local")).map((workout) => workout.exercise_name)).toEqual([
+      "Bench press",
+    ]);
   });
 
   it("keeps meals and their protein amounts in local storage", async () => {

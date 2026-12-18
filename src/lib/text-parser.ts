@@ -1,5 +1,6 @@
 export type ParsedMessage =
   | { kind: "start" }
+  | { kind: "link" }
   | {
       kind: "workout";
       exercise: string;
@@ -73,6 +74,13 @@ export function parseSpotterText(rawText: string): ParseResult {
     return {
       parsed: { kind: "start" },
       reply: `Welcome to Spotter! ${HELP_EXAMPLES}`,
+    };
+  }
+
+  if (/^link$/i.test(text)) {
+    return {
+      parsed: { kind: "link" },
+      reply: "Looking up your link code...",
     };
   }
 

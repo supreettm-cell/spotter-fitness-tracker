@@ -22,7 +22,10 @@ export type Meal = {
 };
 
 export type WorkoutInput = Pick<Workout, "exercise_name" | "sets" | "reps" | "weight_kg">;
-export type MealInput = Pick<Meal, "meal_name" | "protein_grams"> & { calories?: number };
+export type MealInput = Pick<Meal, "meal_name" | "protein_grams"> & {
+  calories?: number;
+  created_at?: string;
+};
 export type WorkoutRowInput = WorkoutInput & { created_at: string };
 
 const WORKOUTS_KEY = "spotter.local.workouts";
@@ -109,19 +112,21 @@ export async function listTodayMeals(mode: StorageMode): Promise<Meal[]> {
   return data;
 }
 
-export async function addMeal(mode: StorageMode, input: MealInput): Promise<void> {
+export async function addMeal(mode: StorageMode, input: MealInput, createdAt?: string): Promise<void> {
+  const effectiveCreatedAt = input.created_at ?? createdAt;
   if (mode === "local") {
     const meal: Meal = {
       ...input,
       calories: input.calories ?? 0,
       id: crypto.randomUUID(),
-      created_at: new Date().toISOString(),
+      created_at: effectiveCreatedAt ?? new Date().toISOString(),
     };
     writeRows(MEALS_KEY, [meal, ...readRows<Meal>(MEALS_KEY)]);
     return;
   }
 
-  const { error } = await supabase.from("meals").insert(input);
+  const row = effectiveCreatedAt ? { ...input, created_at: effectiveCreatedAt } : input;
+  const { error } = await supabase.from("meals").insert(row);
   if (error) throw error;
 }
 
@@ -183,14 +188,25 @@ export async function listAllWorkouts(mode: StorageMode): Promise<Workout[]> {
 }
 
 /** Inserts several workout rows with explicit timestamps (used for set logging and copies). */
-export async function addWorkoutRows(mode: StorageMode, rows: WorkoutRowInput[]): Promise<void> {
+export async function addWorkoutRows(
+  mode: StorageMode,
+  rows: WorkoutRowInput[],
+  createdAt?: string,
+): Promise<void> {
   if (rows.length === 0) return;
+  const normalizedRows = createdAt
+    ? rows.map((row) => ({ ...row, created_at: row.created_at ?? createdAt }))
+    : rows;
   if (mode === "local") {
-    const created = rows.map((row) => ({ ...row, id: crypto.randomUUID() }));
+    const created = normalizedRows.map((row) => ({
+      ...row,
+      id: crypto.randomUUID(),
+      created_at: row.created_at ?? new Date().toISOString(),
+    }));
     writeRows(WORKOUTS_KEY, [...created, ...readRows<Workout>(WORKOUTS_KEY)]);
     return;
   }
-  const { error } = await supabase.from("workouts").insert(rows);
+  const { error } = await supabase.from("workouts").insert(normalizedRows);
   if (error) throw error;
 }
 

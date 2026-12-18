@@ -55,6 +55,8 @@ interface SyncWorkoutParsed {
 interface SyncFoodParsed {
   kind: "food";
   items: Array<{ name: string; quantity: number; unit?: string }>;
+  protein_grams?: number;
+  calories?: number;
 }
 
 interface SyncTurnItem {
@@ -67,13 +69,13 @@ interface SyncTurnItem {
 export async function syncTextedItems(
   mode: TrackerMode,
   code: string,
-): Promise<{ syncedCount: number; invalidCode: boolean }> {
+): Promise<{ syncedCount: number; invalidCode: boolean; failed?: boolean }> {
   const res = await fetch(`/api/text-sync?code=${encodeURIComponent(code)}`);
   if (res.status === 404) {
     return { syncedCount: 0, invalidCode: true };
   }
   if (!res.ok) {
-    return { syncedCount: 0, invalidCode: false };
+    return { syncedCount: 0, invalidCode: false, failed: true };
   }
 
   const data = (await res.json()) as { items?: SyncTurnItem[] };
@@ -82,40 +84,67 @@ export async function syncTextedItems(
     return { syncedCount: 0, invalidCode: false };
   }
 
+  let syncedCount = 0;
+
   for (const item of items) {
-    if (item.kind === "workout") {
-      const p = item.parsed as SyncWorkoutParsed;
-      const rawWeight = p.weight ?? 0;
-      const weightKg =
-        p.unit === "lb" ? Math.round(rawWeight * 0.453592 * 10) / 10 : rawWeight;
-      const setCount = Math.max(1, p.sets || 1);
-      const reps = Math.max(1, p.reps || 1);
-      const rows = Array.from({ length: setCount }, () => ({
-        exercise_name: p.exercise || "Workout",
-        sets: 1,
-        reps,
-        weight_kg: Math.max(0, weightKg),
-      }));
-      await addWorkoutRows(mode, rows);
-    } else if (item.kind === "food") {
-      const p = item.parsed as SyncFoodParsed;
-      for (const food of p.items ?? []) {
-        const qty = Math.max(1, food.quantity || 1);
-        const base = lookupFoodNutrition(food.name);
-        await addMeal(mode, {
-          meal_name: qty > 1 ? `${qty} ${food.name}` : food.name,
-          protein_grams: Math.round(base.protein_grams * qty),
-          calories: Math.round(base.calories * qty),
-        });
+    try {
+      if (item.kind === "workout") {
+        const p = item.parsed as SyncWorkoutParsed;
+        const rawWeight = p.weight ?? 0;
+        const weightKg =
+          p.unit === "lb" ? Math.round(rawWeight * 0.453592 * 10) / 10 : rawWeight;
+        const setCount = Math.max(1, p.sets || 1);
+        const reps = Math.max(1, p.reps || 1);
+        const rows = Array.from({ length: setCount }, () => ({
+          exercise_name: p.exercise || "Workout",
+          sets: 1,
+          reps,
+          weight_kg: Math.max(0, weightKg),
+        }));
+        await addWorkoutRows(mode, rows, item.created_at);
+      } else if (item.kind === "food") {
+        const p = item.parsed as SyncFoodParsed;
+        const hasExplicitMacros = p.protein_grams !== undefined || p.calories !== undefined;
+        if (hasExplicitMacros) {
+          const mealName = (p.items ?? [])
+            .map((food) => {
+              const qty = Math.max(1, food.quantity || 1);
+              return qty > 1 ? `${qty} ${food.name}` : food.name;
+            })
+            .join(", ");
+          await addMeal(mode, {
+            meal_name: mealName || "Meal",
+            protein_grams: p.protein_grams ?? 0,
+            calories: p.calories ?? 0,
+            created_at: item.created_at,
+          });
+        } else {
+          for (const food of p.items ?? []) {
+            const qty = Math.max(1, food.quantity || 1);
+            const base = lookupFoodNutrition(food.name);
+            await addMeal(mode, {
+              meal_name: qty > 1 ? `${qty} ${food.name}` : food.name,
+              protein_grams: Math.round(base.protein_grams * qty),
+              calories: Math.round(base.calories * qty),
+              created_at: item.created_at,
+            });
+          }
+        }
       }
+
+      const ackRes = await fetch("/api/text-sync/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, ids: [item.id] }),
+      });
+      if (!ackRes.ok) {
+        return { syncedCount, invalidCode: false, failed: true };
+      }
+      syncedCount += 1;
+    } catch {
+      return { syncedCount, invalidCode: false, failed: true };
     }
   }
 
-  await fetch("/api/text-sync/ack", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, ids: items.map((i) => i.id) }),
-  });
-
-  return { syncedCount: items.length, invalidCode: false };
+  return { syncedCount, invalidCode: false };
 }

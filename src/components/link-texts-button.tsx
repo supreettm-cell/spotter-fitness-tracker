@@ -19,6 +19,7 @@ import {
   saveLinkCode,
   syncTextedItems,
 } from "@/lib/text-sync";
+import { supabase } from "@/integrations/supabase/client";
 import type { TrackerMode } from "@/lib/tracker-store";
 
 export function LinkTextsButton({ mode, ready }: { mode: TrackerMode; ready: boolean }) {
@@ -30,10 +31,13 @@ export function LinkTextsButton({ mode, ready }: { mode: TrackerMode; ready: boo
 
   const runSync = async (code: string) => {
     try {
-      const { syncedCount, invalidCode } = await syncTextedItems(mode, code);
+      const { syncedCount, invalidCode, failed } = await syncTextedItems(mode, code);
       if (invalidCode) {
         clearSavedLinkCode();
         setSavedCode(null);
+        if (mode === "cloud") {
+          void supabase.auth.updateUser({ data: { link_code: null } });
+        }
         toast.error("Link code not found");
         return;
       }
@@ -43,10 +47,32 @@ export function LinkTextsButton({ mode, ready }: { mode: TrackerMode; ready: boo
           `Added ${syncedCount} ${syncedCount === 1 ? "item" : "items"} from your texts`,
         );
       }
+      if (failed) {
+        toast.error("Couldn't add some texted items, will retry");
+      }
     } catch {
-      // Ignore transient network errors on background sync
+      toast.error("Couldn't add some texted items, will retry");
     }
   };
+
+  useEffect(() => {
+    if (!ready || mode !== "cloud") return;
+    let cancelled = false;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (cancelled) return;
+      const metaCode = data.user?.user_metadata?.link_code;
+      if (typeof metaCode === "string" && /^[A-Z2-9]{6}$/.test(metaCode)) {
+        if (metaCode !== savedCode) {
+          saveLinkCode(metaCode);
+          setSavedCode(metaCode);
+          setInputCode(metaCode);
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, mode]);
 
   useEffect(() => {
     if (!ready || !savedCode || syncedOnLoadRef.current) return;
@@ -63,6 +89,9 @@ export function LinkTextsButton({ mode, ready }: { mode: TrackerMode; ready: boo
     }
     saveLinkCode(normalized);
     setSavedCode(normalized);
+    if (mode === "cloud") {
+      await supabase.auth.updateUser({ data: { link_code: normalized } });
+    }
     setOpen(false);
     await runSync(normalized);
   };
@@ -99,6 +128,9 @@ export function LinkTextsButton({ mode, ready }: { mode: TrackerMode; ready: boo
                   clearSavedLinkCode();
                   setSavedCode(null);
                   setInputCode("");
+                  if (mode === "cloud") {
+                    void supabase.auth.updateUser({ data: { link_code: null } });
+                  }
                   setOpen(false);
                 }}
               >

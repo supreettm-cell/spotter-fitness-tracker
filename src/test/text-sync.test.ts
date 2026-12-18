@@ -248,4 +248,82 @@ describe("text-sync", () => {
     expect(turns.find((t) => t.id === "t1")?.synced_at).not.toBeNull();
     expect(turns.find((t) => t.id === "t2")?.synced_at).toBeNull();
   });
+
+  it("demo sender gets no link code and GET /api/text-sync returns 404 for u_demo", async () => {
+    const { db, users } = createSyncMockDb();
+
+    const startRes = await processSpotterTurn({
+      db,
+      senderHash: "u_demo00000000000000000000",
+      text: "START",
+    });
+    expect(startRes.reply).toBe("Texting links to your phone. Text START to +1 620 683 9270.");
+    expect(users).toHaveLength(0);
+
+    const linkRes = await processSpotterTurn({
+      db,
+      senderHash: "u_demo00000000000000000000",
+      text: "LINK",
+    });
+    expect(linkRes.reply).toBe("Texting links to your phone. Text START to +1 620 683 9270.");
+    expect(users).toHaveLength(0);
+
+    users.push({ phone_hash: "u_demo00000000000000000000", link_code: "DEM234" });
+    const getRes = await handleTextSyncGet(
+      new Request("http://localhost/api/text-sync?code=DEM234"),
+      db,
+    );
+    expect(getRes.status).toBe(404);
+  });
+
+  it("syncTextedItems acks each item right after insert and stops on failure", async () => {
+    const { syncTextedItems } = await import("@/lib/text-sync");
+    const ackedIds: string[] = [];
+    let ackCalls = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/text-sync?")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "t1",
+                kind: "food",
+                parsed: { kind: "food", items: [{ name: "chicken rice", quantity: 1 }], protein_grams: 40, calories: 600 },
+                created_at: "2026-12-17T12:00:00Z",
+              },
+              {
+                id: "t2",
+                kind: "food",
+                parsed: { kind: "food", items: [{ name: "eggs", quantity: 2 }], protein_grams: 12 },
+                created_at: "2026-12-17T13:00:00Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/api/text-sync/ack") {
+        ackCalls += 1;
+        const body = JSON.parse(String(init?.body ?? "{}")) as { ids?: string[] };
+        if (ackCalls === 2) {
+          return new Response(JSON.stringify({ error: "fail" }), { status: 500 });
+        }
+        ackedIds.push(...(body.ids ?? []));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const result = await syncTextedItems("local", "ABC234");
+      expect(result).toEqual({ syncedCount: 1, invalidCode: false, failed: true });
+      expect(ackedIds).toEqual(["t1"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -93,23 +93,29 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   let finalReply = reply;
   let saved = true;
 
-  if (parsed.kind === "start") {
-    const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
-    if (userErr || !code) {
-      logTextDbError("text_users.upsert", userErr);
-      saved = false;
-      finalReply = "Sorry, couldn't save your signup right now. Please try again.";
+  const isDemoSender = input.senderHash.startsWith("u_demo");
+
+  if (parsed.kind === "start" || parsed.kind === "link") {
+    if (isDemoSender) {
+      finalReply = "Texting links to your phone. Text START to +1 620 683 9270.";
+    } else if (parsed.kind === "start") {
+      const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
+      if (userErr || !code) {
+        logTextDbError("text_users.upsert", userErr);
+        saved = false;
+        finalReply = "Sorry, couldn't save your signup right now. Please try again.";
+      } else {
+        finalReply = `${reply} Your link code is ${code}. Enter it in the app under Link texts.`;
+      }
     } else {
-      finalReply = `${reply} Your link code is ${code}. Enter it in the app under Link texts.`;
-    }
-  } else if (parsed.kind === "link") {
-    const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
-    if (userErr || !code) {
-      logTextDbError("text_users.link_code", userErr);
-      saved = false;
-      finalReply = "Sorry, couldn't look up your link code right now. Please try again.";
-    } else {
-      finalReply = `Your link code is ${code}. Enter it in the app under Link texts.`;
+      const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
+      if (userErr || !code) {
+        logTextDbError("text_users.link_code", userErr);
+        saved = false;
+        finalReply = "Sorry, couldn't look up your link code right now. Please try again.";
+      } else {
+        finalReply = `Your link code is ${code}. Enter it in the app under Link texts.`;
+      }
     }
   }
 

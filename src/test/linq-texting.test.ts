@@ -161,8 +161,44 @@ describe("Spotter Linq texting", () => {
         { name: "dal", quantity: 1 },
       ],
     });
-    expect(result.reply).toContain("eggs");
-    expect(result.reply).toContain("dal");
+    expect(result.reply).toBe("Logged food: 2 eggs, 1 dal (21g protein, 290 kcal).");
+  });
+
+  it("parses food macros in texts", () => {
+    const r1 = parseSpotterText("chicken rice 40p 600kcal");
+    expect(r1.parsed).toEqual({
+      kind: "food",
+      items: [{ name: "chicken rice", quantity: 1 }],
+      protein_grams: 40,
+      calories: 600,
+    });
+    expect(r1.reply).toBe("Logged food: chicken rice (40g protein, 600 kcal).");
+
+    const r2 = parseSpotterText("paneer roll 25g protein 450 cal");
+    expect(r2.parsed).toEqual({
+      kind: "food",
+      items: [{ name: "paneer roll", quantity: 1 }],
+      protein_grams: 25,
+      calories: 450,
+    });
+    expect(r2.reply).toBe("Logged food: paneer roll (25g protein, 450 kcal).");
+
+    const r3 = parseSpotterText("2 eggs 12p");
+    expect(r3.parsed).toEqual({
+      kind: "food",
+      items: [{ name: "eggs", quantity: 2 }],
+      protein_grams: 12,
+    });
+    expect(r3.reply).toBe("Logged food: 2 eggs (12g protein, 0 kcal).");
+
+    const r4 = parseSpotterText("200g tofu");
+    expect(r4.parsed).toEqual({
+      kind: "food",
+      items: [{ name: "tofu", quantity: 200, unit: "g" }],
+    });
+    expect(r4.reply).toBe(
+      "Logged food: 200g tofu (0g protein, 0 kcal). Add macros like 30p 400kcal next time.",
+    );
   });
 
   it("skips duplicate webhook_id with 200", async () => {

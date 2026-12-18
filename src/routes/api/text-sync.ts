@@ -59,7 +59,7 @@ export async function handleTextSyncGet(
   }
 
   const phoneHash = (user as { phone_hash?: string } | null)?.phone_hash;
-  if (!phoneHash) {
+  if (!phoneHash || phoneHash.startsWith("u_demo")) {
     return Response.json({ error: "Unknown link code" }, { status: 404 });
   }
 

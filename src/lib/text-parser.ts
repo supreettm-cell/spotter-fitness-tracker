@@ -1,3 +1,5 @@
+import { lookupFoodNutrition } from "@/lib/text-sync";
+
 export type ParsedMessage =
   | { kind: "start" }
   | { kind: "link" }
@@ -12,6 +14,8 @@ export type ParsedMessage =
   | {
       kind: "food";
       items: Array<{ name: string; quantity: number; unit?: string }>;
+      protein_grams?: number;
+      calories?: number;
     }
   | { kind: "unknown" };
 
@@ -37,6 +41,37 @@ function normalizeUnit(raw: string | undefined): "kg" | "lb" | null {
   if (lower.startsWith("kg")) return "kg";
   if (lower.startsWith("lb")) return "lb";
   return null;
+}
+
+const FOOD_PROTEIN_RE = /\b(\d+(?:\.\d+)?)\s*(?:g\s*protein|protein|p)\b/gi;
+const FOOD_CALORIES_RE = /\b(\d+(?:\.\d+)?)\s*(?:kcal|calories|cal)\b/gi;
+
+function extractFoodMacros(text: string): {
+  cleanedText: string;
+  protein_grams?: number;
+  calories?: number;
+} {
+  let protein_grams: number | undefined;
+  let calories: number | undefined;
+
+  const withoutProtein = text.replace(FOOD_PROTEIN_RE, (_match, value: string) => {
+    const parsed = Number.parseFloat(value);
+    if (Number.isFinite(parsed)) {
+      protein_grams = Math.round(parsed);
+    }
+    return " ";
+  });
+
+  const withoutCalories = withoutProtein.replace(FOOD_CALORIES_RE, (_match, value: string) => {
+    const parsed = Number.parseFloat(value);
+    if (Number.isFinite(parsed)) {
+      calories = Math.round(parsed);
+    }
+    return " ";
+  });
+
+  const cleanedText = withoutCalories.replace(/\s+/g, " ").trim();
+  return { cleanedText, protein_grams, calories };
 }
 
 function parseFoodItems(text: string): Array<{ name: string; quantity: number; unit?: string }> {
@@ -101,18 +136,49 @@ export function parseSpotterText(rawText: string): ParseResult {
     }
   }
 
-  const hasFoodSignal = FOOD_WORDS_RE.test(text) || /^\d+\s+[a-zA-Z]/.test(text);
+  const { cleanedText, protein_grams, calories } = extractFoodMacros(text);
+  const hasExplicitMacros = protein_grams !== undefined || calories !== undefined;
+  const hasFoodSignal =
+    cleanedText.length > 0 &&
+    (FOOD_WORDS_RE.test(cleanedText) || /^\d+\s+[a-zA-Z]/.test(cleanedText) || hasExplicitMacros);
   if (hasFoodSignal) {
-    const items = parseFoodItems(text);
+    const items = parseFoodItems(cleanedText);
     if (items.length > 0) {
+      if (hasExplicitMacros) {
+        const totalProtein = protein_grams ?? 0;
+        const totalCalories = calories ?? 0;
+        return {
+          parsed: {
+            kind: "food",
+            items,
+            ...(protein_grams !== undefined ? { protein_grams } : {}),
+            ...(calories !== undefined ? { calories } : {}),
+          },
+          reply: `Logged food: ${cleanedText} (${totalProtein}g protein, ${totalCalories} kcal).`,
+        };
+      }
+
       const summary = items
         .map((item) =>
           item.unit ? `${item.quantity}${item.unit} ${item.name}` : `${item.quantity} ${item.name}`,
         )
         .join(", ");
+      const totals = items.reduce(
+        (acc, item) => {
+          const base = lookupFoodNutrition(item.name);
+          acc.protein += Math.round(base.protein_grams * item.quantity);
+          acc.calories += Math.round(base.calories * item.quantity);
+          return acc;
+        },
+        { protein: 0, calories: 0 },
+      );
+      const hint =
+        totals.protein === 0 && totals.calories === 0
+          ? " Add macros like 30p 400kcal next time."
+          : "";
       return {
         parsed: { kind: "food", items },
-        reply: `Logged food: ${summary}.`,
+        reply: `Logged food: ${summary} (${totals.protein}g protein, ${totals.calories} kcal).${hint}`,
       };
     }
   }

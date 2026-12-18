@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ParsedMessage } from "./text-parser";
-import { lookupFoodNutrition } from "./text-sync";
+import { computeFoodTotals } from "./nutrition";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const PROTEIN_GOAL = 120;
@@ -44,21 +44,8 @@ function formatIstShortDate(iso: string): string {
 }
 
 function foodTotals(parsed: Extract<ParsedMessage, { kind: "food" }>): { protein: number; calories: number } {
-  if (parsed.protein_grams !== undefined || parsed.calories !== undefined) {
-    return {
-      protein: parsed.protein_grams ?? 0,
-      calories: parsed.calories ?? 0,
-    };
-  }
-  return parsed.items.reduce(
-    (acc, item) => {
-      const base = lookupFoodNutrition(item.name);
-      acc.protein += Math.round(base.protein_grams * item.quantity);
-      acc.calories += Math.round(base.calories * item.quantity);
-      return acc;
-    },
-    { protein: 0, calories: 0 },
-  );
+  const totals = computeFoodTotals(parsed.items, parsed.protein_grams, parsed.calories);
+  return { protein: totals.protein_grams, calories: totals.calories };
 }
 
 export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): string {

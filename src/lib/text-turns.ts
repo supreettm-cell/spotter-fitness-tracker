@@ -21,7 +21,7 @@ import {
   startOfTodayIstIso,
 } from "./text-readback";
 import { sendTelemetry } from "./text-telemetry";
-import { lookupFoodNutrition } from "./text-sync";
+import { lookupFoodNutrition } from "./nutrition";
 
 export const DEMO_SENDER_HASH = "u_demo00000000000000000000";
 

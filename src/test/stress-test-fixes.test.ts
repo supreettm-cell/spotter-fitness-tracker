@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSpotterText, SANITY_LIMIT_REPLY } from "@/lib/text-parser";
-import { buildTodayReply } from "@/lib/text-readback";
+import { buildProteinReply, buildTodayReply } from "@/lib/text-readback";
 import { lookupFoodNutrition } from "@/lib/text-sync";
 import { hashDemoSender, processSpotterTurn, withTurnDeadline } from "@/lib/text-turns";
 
@@ -154,5 +154,22 @@ describe("stress-test fixes", () => {
     ];
     const reply = buildTodayReply(turns, now);
     expect(reply).toBe("Today: Squat 3x8 @ 50kg, 3x5 @ 80kg. Bench press 3x8 @ 40kg. Food: 0g protein, 0 kcal.");
+  });
+
+  it("TODAY and PROTEIN after ate 200g chicken breast show 54g, and negative weight is rejected", () => {
+    const now = new Date("2026-12-18T12:00:00Z");
+    const chicken = parseSpotterText("ate 200g chicken breast");
+    const turns = [
+      {
+        created_at: "2026-12-18T11:00:00Z",
+        parsed: chicken.parsed,
+      },
+    ];
+    expect(buildTodayReply(turns, now)).toContain("54g protein, 330 kcal");
+    expect(buildProteinReply(turns, now)).toContain("54g");
+
+    const neg = parseSpotterText("squat 3x8 -50kg");
+    expect(neg.parsed.kind).toBe("unknown");
+    expect(neg.reply).toBe(SANITY_LIMIT_REPLY);
   });
 });

@@ -1,5 +1,5 @@
 import { normalizeExerciseName } from "@/lib/exercises";
-import { lookupFoodNutrition } from "@/lib/text-sync";
+import { computeFoodTotals } from "@/lib/nutrition";
 
 export type ParsedMessage =
   | { kind: "start" }
@@ -50,7 +50,7 @@ const HELP_EXAMPLES =
   'Try a workout like "squat 3x8 50kg" or food like "2 eggs and dal".';
 
 const WORKOUT_RE =
-  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×]\s*(\d+)(?:\s*(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?)?$/i;
+  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×]\s*(\d+)(?:\s*(?:@|at)?\s*(-?\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?)?$/i;
 
 const SINGLE_SET_WEIGHT_X_REPS_RE =
   /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s*[xX×]\s*(\d+)$/i;
@@ -61,7 +61,8 @@ const SINGLE_SET_REPS_RE =
 const FOOD_WORDS_RE =
   /\b(eggs?|dal|rice|chicken|paneer|tofu|oats|oatmeal|milk|yogurt|shake|banana|apple|bread|roti|chapati|fish|beef|pork|turkey|salad|soup|beans|lentils|whey|protein|cheese|nuts|almonds)\b/i;
 
-const FOOD_ITEM_RE = /^(\d+(?:\.\d+)?)\s*(?:(g|kg|ml|l|oz|cup|cups|tbsp|tsp|scoop|scoops|bowl|bowls|slice|slices|piece|pieces)\s+)?(.+)$/i;
+const FOOD_ITEM_RE =
+  /^(\d+(?:\.\d+)?)\s*(?:(g|kg|ml|l|oz|cup|cups|tbsp|tsp|scoop|scoops|bowl|bowls|plate|plates|glass|glasses|slice|slices|piece|pieces)\s+)?(.+)$/i;
 
 function normalizeUnit(raw: string | undefined): "kg" | "lb" | null {
   if (!raw) return null;
@@ -420,16 +421,8 @@ export function parseSpotterText(rawText: string): ParseResult {
   if (hasFoodSignal) {
     const items = parseFoodItems(cleanedText, hasExplicitMacros);
     if (items.length > 0) {
-      const totals = items.reduce(
-        (acc, item) => {
-          const base = lookupFoodNutrition(item.name);
-          const scale = item.unit === "g" ? item.quantity / 100 : item.quantity;
-          acc.protein += Math.round(base.protein_grams * scale);
-          acc.calories += Math.round(base.calories * scale);
-          return acc;
-        },
-        { protein: 0, calories: 0 },
-      );
+      const rawTotals = computeFoodTotals(items);
+      const totals = { protein: rawTotals.protein_grams, calories: rawTotals.calories };
 
       if (hasExplicitMacros) {
         const finalProtein = protein_grams ?? totals.protein;

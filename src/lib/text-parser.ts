@@ -22,6 +22,7 @@ export type ParsedMessage =
       protein_grams?: number | undefined;
       calories?: number | undefined;
     }
+  | { kind: "plan"; goal: string }
   | { kind: "unknown" };
 
 export interface ParseResult {
@@ -88,7 +89,11 @@ function extractFoodMacros(text: string): {
   });
 
   const cleanedText = withoutCalories.replace(/\s+/g, " ").trim();
-  return { cleanedText, protein_grams, calories };
+  return {
+    cleanedText,
+    ...(protein_grams !== undefined ? { protein_grams } : {}),
+    ...(calories !== undefined ? { calories } : {}),
+  };
 }
 
 function parseFoodItems(
@@ -106,9 +111,9 @@ function parseFoodItems(
   for (const part of parts) {
     const match = part.match(FOOD_ITEM_RE);
     if (match) {
-      const quantity = Number.parseFloat(match[1]);
+      const quantity = Number.parseFloat(match[1] ?? "");
       const unit = match[2]?.toLowerCase();
-      const name = match[3].trim();
+      const name = (match[3] ?? "").trim();
       if (Number.isFinite(quantity) && quantity > 0 && name) {
         items.push(unit ? { name, quantity, unit } : { name, quantity });
         continue;
@@ -165,9 +170,9 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   const workoutMatch = text.match(WORKOUT_RE);
   if (workoutMatch) {
-    const exercise = workoutMatch[1].trim();
-    const sets = Number.parseInt(workoutMatch[2], 10);
-    const reps = Number.parseInt(workoutMatch[3], 10);
+    const exercise = (workoutMatch[1] ?? "").trim();
+    const sets = Number.parseInt(workoutMatch[2] ?? "", 10);
+    const reps = Number.parseInt(workoutMatch[3] ?? "", 10);
     const weight = workoutMatch[4] ? Number.parseFloat(workoutMatch[4]) : null;
     const unit = normalizeUnit(workoutMatch[5]) ?? (weight !== null ? "kg" : null);
 
@@ -182,10 +187,10 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   const singleWeightXReps = text.match(SINGLE_SET_WEIGHT_X_REPS_RE);
   if (singleWeightXReps) {
-    const exercise = singleWeightXReps[1].trim();
-    const weight = Number.parseFloat(singleWeightXReps[2]);
+    const exercise = (singleWeightXReps[1] ?? "").trim();
+    const weight = Number.parseFloat(singleWeightXReps[2] ?? "");
     const unit = normalizeUnit(singleWeightXReps[3]) ?? "kg";
-    const reps = Number.parseInt(singleWeightXReps[4], 10);
+    const reps = Number.parseInt(singleWeightXReps[4] ?? "", 10);
     if (reps > 0 && Number.isFinite(weight)) {
       return {
         parsed: { kind: "workout", exercise, sets: 1, reps, weight, unit },
@@ -196,8 +201,8 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   const singleReps = text.match(SINGLE_SET_REPS_RE);
   if (singleReps) {
-    const exercise = singleReps[1].trim();
-    const reps = Number.parseInt(singleReps[2], 10);
+    const exercise = (singleReps[1] ?? "").trim();
+    const reps = Number.parseInt(singleReps[2] ?? "", 10);
     const weight = singleReps[3] ? Number.parseFloat(singleReps[3]) : null;
     const unit = normalizeUnit(singleReps[4]) ?? (weight !== null ? "kg" : null);
     if (reps > 0) {

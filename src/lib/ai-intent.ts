@@ -214,6 +214,31 @@ export async function classifyIntentWithGemini(text: string): Promise<AiIntent> 
       });
 
       const isNotFound = result.status === 404 || result.errorWord === "NOT_FOUND";
+      const isBusy =
+        result.status === 503 || result.errorWord === "UNAVAILABLE" || result.status === 429;
+      if (isBusy) {
+        const retryResult = await callGeminiOnce(
+          "gemini-3.6-flash",
+          apiKey,
+          cappedText,
+          controller.signal,
+        );
+        if (retryResult.ok) {
+          aiState.lastStatus = 200;
+          aiState.lastError = null;
+          responseData = retryResult.data;
+          break;
+        }
+        aiState.lastStatus = retryResult.status;
+        aiState.lastError = retryResult.errorWord;
+        console.error("[ai-intent]", {
+          status: retryResult.status,
+          error: retryResult.errorWord,
+          latencyMs: Date.now() - start,
+          success: false,
+        });
+        return { intent: "unknown" };
+      }
       if (!isNotFound || i === modelsToTry.length - 1) {
         return { intent: "unknown" };
       }

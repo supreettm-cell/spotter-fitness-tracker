@@ -109,7 +109,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
       weight: 40,
       unit: "kg",
     });
-    expect(insertedRows[0]?.parsed).toEqual(res.parsed);
+    expect(insertedRows[0]?.["parsed"]).toEqual(res.parsed);
   });
 
   it("natural food sentence saves food with 30g protein", async () => {
@@ -132,7 +132,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
     if (res.parsed.kind === "food") {
       expect(res.parsed.protein_grams).toBe(30);
     }
-    expect(insertedRows[0]?.parsed).toEqual(res.parsed);
+    expect(insertedRows[0]?.["parsed"]).toEqual(res.parsed);
   });
 
   it('"how much protein left" gives the PROTEIN reply', async () => {
@@ -317,5 +317,96 @@ describe("AI fallback for natural texts (Gemini)", () => {
 
     expect(res.parsed).toEqual({ kind: "unknown" });
     expect(res.reply).toContain("squat 3x8 50kg");
+  });
+
+  it("503 UNAVAILABLE retries once with gemini-3.6-flash", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ error: { status: "UNAVAILABLE" } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ intent: "chat", reply: "Eat eggs and dal." }) }],
+              },
+            },
+          ],
+        }),
+      });
+    globalThis.fetch = fetchMock;
+    const { db } = createMockDb();
+
+    const res = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "how do I hit protein in hostel?",
+      db,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-3.6-flash");
+    expect(res.reply).toBe("Eat eggs and dal.");
+  });
+
+  it("AI food keeps macros and fills missing from lookup", async () => {
+    globalThis.fetch = mockGeminiResponse({
+      intent: "food",
+      name: "biryani",
+      quantity: 1,
+      protein_grams: 30,
+    });
+    const { db } = createMockDb();
+
+    const res = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "had biryani for lunch with 30g protein",
+      db,
+    });
+
+    expect(res.parsed).toMatchObject({
+      kind: "food",
+      protein_grams: 30,
+    });
+    expect(res.reply).toContain("Logged food: biryani (30g protein,");
+  });
+
+  it("chat intent sends model reply (max 300 chars)", async () => {
+    const longReply = "A".repeat(300);
+    globalThis.fetch = mockGeminiResponse({
+      intent: "chat",
+      reply: longReply,
+    });
+    const { db } = createMockDb();
+
+    const res = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "how do I hit protein in hostel",
+      db,
+    });
+
+    expect(res.parsed).toEqual({ kind: "unknown" });
+    expect(res.reply).toHaveLength(300);
+  });
+
+  it("plan intent saves parsed as { kind: 'plan', goal }", async () => {
+    globalThis.fetch = mockGeminiResponse({
+      intent: "plan",
+      goal: "full body",
+    });
+    const { db, insertedRows } = createMockDb();
+
+    const res = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "give me a full body plan",
+      db,
+    });
+
+    expect(res.parsed).toEqual({ kind: "plan", goal: "full body" });
+    expect(insertedRows[0]?.["parsed"]).toEqual({ kind: "plan", goal: "full body" });
   });
 });

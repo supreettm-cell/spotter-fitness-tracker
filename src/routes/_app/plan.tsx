@@ -98,7 +98,11 @@ function PlanPage() {
       const target = index + dir;
       if (target < 0 || target >= draft.days.length) return;
       const nextDays = [...draft.days];
-      [nextDays[index], nextDays[target]] = [nextDays[target], nextDays[index]];
+      const a = nextDays[index];
+      const b = nextDays[target];
+      if (!a || !b) return;
+      nextDays[index] = b;
+      nextDays[target] = a;
       setDraft({ ...draft, days: nextDays });
     };
 
@@ -119,10 +123,15 @@ function PlanPage() {
 
     const moveExercise = (dayIdx: number, exIdx: number, dir: -1 | 1) => {
       const day = draft.days[dayIdx];
+      if (!day) return;
       const target = exIdx + dir;
       if (target < 0 || target >= day.exercises.length) return;
       const nextExercises = [...day.exercises];
-      [nextExercises[exIdx], nextExercises[target]] = [nextExercises[target], nextExercises[exIdx]];
+      const a = nextExercises[exIdx];
+      const b = nextExercises[target];
+      if (!a || !b) return;
+      nextExercises[exIdx] = b;
+      nextExercises[target] = a;
       setDay(dayIdx, { ...day, exercises: nextExercises });
     };
 
@@ -376,7 +385,7 @@ function PlanPage() {
 
 function AddExercise({ dayName, onAdd }: { dayName: string; onAdd: (exercise: PlanExercise) => void }) {
   const [muscle, setMuscle] = useState<MuscleGroup | "Custom">("Chest");
-  const [name, setName] = useState<string>(EXERCISES_BY_MUSCLE.Chest[0]);
+  const [name, setName] = useState<string>(EXERCISES_BY_MUSCLE.Chest[0] ?? "");
   const [sets, setSets] = useState("3");
   const [reps, setReps] = useState("10");
 
@@ -385,7 +394,7 @@ function AddExercise({ dayName, onAdd }: { dayName: string; onAdd: (exercise: Pl
     if (next === "Custom") {
       setName("");
     } else {
-      setName(EXERCISES_BY_MUSCLE[next][0]);
+      setName(EXERCISES_BY_MUSCLE[next][0] ?? "");
     }
   }
 

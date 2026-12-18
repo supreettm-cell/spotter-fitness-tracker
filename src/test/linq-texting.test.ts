@@ -17,7 +17,7 @@ function createMockDb(existingWebhookId?: string) {
           select: () => ({
             eq: (_col: string, val: string) => ({
               maybeSingle: async () => ({
-                data: upsertedUsers.find((u) => u.phone_hash === val) ?? null,
+                data: upsertedUsers.find((u) => u["phone_hash"] === val) ?? null,
                 error: null,
               }),
             }),
@@ -131,10 +131,10 @@ describe("Spotter Linq texting", () => {
 
     expect(res.status).toBe(200);
     expect(upsertedUsers).toHaveLength(1);
-    expect(String(upsertedUsers[0].phone_hash)).toMatch(/^u_[0-9a-f]{24}$/);
+    expect(String(upsertedUsers[0]?.["phone_hash"])).toMatch(/^u_[0-9a-f]{24}$/);
     expect(insertedTurns).toHaveLength(2);
-    expect(insertedTurns[0].direction).toBe("in");
-    expect(insertedTurns[1].direction).toBe("out");
+    expect(insertedTurns[0]?.["direction"]).toBe("in");
+    expect(insertedTurns[1]?.["direction"]).toBe("out");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -286,9 +286,9 @@ describe("Spotter Linq texting", () => {
     // Override chat_turns.insert to simulate a concurrent 23505 unique violation
     const origFrom = db.from.bind(db);
     (db as unknown as { from: (t: string) => unknown }).from = (table: string) => {
-      const builder = origFrom(table) as Record<string, unknown>;
+      const builder = origFrom(table) as unknown as Record<string, unknown>;
       if (table === "chat_turns") {
-        builder.insert = vi.fn(async () => ({
+        builder["insert"] = vi.fn(async () => ({
           error: { code: "23505", message: "duplicate key value violates unique constraint" },
         }));
       }
@@ -329,7 +329,7 @@ describe("Spotter Linq texting", () => {
         select: () => ({
           eq: (_col: string, val: string) => ({
             maybeSingle: async () => {
-              const found = insertedTurns.find((t) => t.webhook_id === val);
+              const found = insertedTurns.find((t) => t["webhook_id"] === val);
               return { data: found ? { id: "row-id" } : null, error: null };
             },
           }),
@@ -361,8 +361,8 @@ describe("Spotter Linq texting", () => {
     );
     expect(res1.status).toBe(502);
     expect(insertedTurns).toHaveLength(1);
-    expect(insertedTurns[0].direction).toBe("in");
-    expect((failFetch.mock.calls[0][1] as RequestInit).headers).toMatchObject({
+    expect(insertedTurns[0]?.["direction"]).toBe("in");
+    expect(((failFetch.mock.calls[0] as unknown[] | undefined)?.[1] as RequestInit | undefined)?.headers).toMatchObject({
       "Idempotency-Key": "msg_retry",
     });
 
@@ -374,9 +374,9 @@ describe("Spotter Linq texting", () => {
     );
     expect(res2.status).toBe(200);
     expect(insertedTurns).toHaveLength(2);
-    expect(insertedTurns[1].direction).toBe("out");
-    expect(insertedTurns[1].webhook_id).toBe("msg_retry:out");
-    expect((okFetch.mock.calls[0][1] as RequestInit).headers).toMatchObject({
+    expect(insertedTurns[1]?.["direction"]).toBe("out");
+    expect(insertedTurns[1]?.["webhook_id"]).toBe("msg_retry:out");
+    expect(((okFetch.mock.calls[0] as unknown[] | undefined)?.[1] as RequestInit | undefined)?.headers).toMatchObject({
       "Idempotency-Key": "msg_retry",
     });
 

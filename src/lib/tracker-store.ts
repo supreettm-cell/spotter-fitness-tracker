@@ -3,6 +3,7 @@ import { startOfTodayISO } from "@/lib/day";
 import { parseDays, type Plan, type PlanInput } from "@/lib/plans";
 
 export type StorageMode = "cloud" | "local";
+export type TrackerMode = StorageMode;
 
 export type Workout = {
   id: string;

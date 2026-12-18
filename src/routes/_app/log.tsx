@@ -137,7 +137,7 @@ function LogPage() {
     mutationFn: (input: Parameters<typeof addWorkoutRows>[1]) => addWorkoutRows(mode, input),
     onSuccess: (_data, variables) => {
       startTimer();
-      if (activeSession && variables.length > 0) {
+      if (activeSession && variables[0]) {
         markExerciseDoneInSession(variables[0].exercise_name, user?.id);
       }
       void qc.invalidateQueries({ queryKey: ["workouts"] });

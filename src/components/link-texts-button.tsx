@@ -60,7 +60,7 @@ export function LinkTextsButton({ mode, ready }: { mode: TrackerMode; ready: boo
     let cancelled = false;
     void supabase.auth.getUser().then(({ data }) => {
       if (cancelled) return;
-      const metaCode = data.user?.user_metadata?.link_code;
+      const metaCode = data.user?.user_metadata?.["link_code"];
       if (typeof metaCode === "string" && /^[A-Z2-9]{6}$/.test(metaCode)) {
         if (metaCode !== savedCode) {
           saveLinkCode(metaCode);

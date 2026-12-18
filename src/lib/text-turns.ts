@@ -13,6 +13,7 @@ import {
   startOfTodayIstIso,
 } from "./text-readback";
 import { sendTelemetry } from "./text-telemetry";
+import { lookupFoodNutrition } from "./text-sync";
 
 export const DEMO_SENDER_HASH = "u_demo00000000000000000000";
 
@@ -135,17 +136,19 @@ function mapAiIntentToTurn(
     };
   }
   if (aiIntent.intent === "food") {
+    const qty = aiIntent.quantity ?? 1;
+    const base = lookupFoodNutrition(aiIntent.name);
+    const protein_grams = aiIntent.protein_grams ?? Math.round(base.protein_grams * qty);
+    const calories = aiIntent.calories ?? Math.round(base.calories * qty);
     const parsed: ParsedMessage = {
       kind: "food",
-      items: [{ name: aiIntent.name, quantity: aiIntent.quantity ?? 1 }],
-      protein_grams: aiIntent.protein_grams,
-      calories: aiIntent.calories,
+      items: [{ name: aiIntent.name, quantity: qty }],
+      protein_grams,
+      calories,
     };
-    const proteinPart =
-      aiIntent.protein_grams !== undefined ? ` (${aiIntent.protein_grams}g protein)` : "";
     return {
       parsed,
-      reply: `Logged ${aiIntent.name}${proteinPart}.`,
+      reply: `Logged food: ${aiIntent.name} (${protein_grams}g protein, ${calories} kcal).`,
     };
   }
   if (aiIntent.intent === "query") {
@@ -157,7 +160,7 @@ function mapAiIntentToTurn(
   }
   if (aiIntent.intent === "plan") {
     return {
-      parsed: { kind: "unknown" },
+      parsed: { kind: "plan", goal: aiIntent.goal ?? "" },
       reply: formatStarterPlanReply(aiIntent.goal),
     };
   }
@@ -171,11 +174,12 @@ function mapAiIntentToTurn(
 }
 
 const NATURAL_TEXT_WORDS_RE =
-  /\b(had|ate|did|for|lunch|dinner|breakfast|maybe|some|how|what|should|plan)\b/i;
+  /\b(had|ate|did|for|lunch|dinner|breakfast|maybe|some|how|what|why|should|can|is|does|plan)\b/i;
 
 function shouldPreferAiFirst(text: string): boolean {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  return words.length > 6 || NATURAL_TEXT_WORDS_RE.test(text);
+  const trimmed = text.trim();
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  return words.length > 6 || trimmed.endsWith("?") || NATURAL_TEXT_WORDS_RE.test(trimmed);
 }
 
 const QUESTION_WORDS_RE = /\b(how|what|why|should|can|is|does)\b/i;
@@ -275,7 +279,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       parsed,
     };
     if (input.webhookId) {
-      inRow.webhook_id = input.webhookId;
+      inRow["webhook_id"] = input.webhookId;
     }
 
     const { error: inErr } = await input.db.from("chat_turns").insert(inRow);
@@ -326,7 +330,7 @@ export async function recordOutgoingTurn(params: {
     parsed: params.parsed,
   };
   if (params.webhookId) {
-    row.webhook_id = params.webhookId;
+    row["webhook_id"] = params.webhookId;
   }
   const { error } = await params.db.from("chat_turns").insert(row);
   if (error) {

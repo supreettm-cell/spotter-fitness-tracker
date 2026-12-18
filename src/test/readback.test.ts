@@ -34,7 +34,7 @@ describe("read-back text commands", () => {
   it("parses TODAY, PROTEIN, LAST <exercise>, WEEK, and HELP", () => {
     expect(parseSpotterText("TODAY").parsed).toEqual({ kind: "today" });
     expect(parseSpotterText("PROTEIN").parsed).toEqual({ kind: "protein" });
-    expect(parseSpotterText("LAST squat").parsed).toEqual({ kind: "last", exercise: "squat" });
+    expect(parseSpotterText("LAST squat").parsed).toEqual({ kind: "last", exercise: "Squat" });
     expect(parseSpotterText("WEEK").parsed).toEqual({ kind: "week" });
     const help = parseSpotterText("HELP");
     expect(help.parsed).toEqual({ kind: "help" });

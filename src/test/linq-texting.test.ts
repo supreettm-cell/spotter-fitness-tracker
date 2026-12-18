@@ -142,13 +142,13 @@ describe("Spotter Linq texting", () => {
     const result = parseSpotterText("squat 3x8 50kg");
     expect(result.parsed).toEqual({
       kind: "workout",
-      exercise: "squat",
+      exercise: "Squat",
       sets: 3,
       reps: 8,
       weight: 50,
       unit: "kg",
     });
-    expect(result.reply).toContain("squat");
+    expect(result.reply).toContain("Squat");
     expect(result.reply).toContain("3x8");
   });
 
@@ -157,19 +157,19 @@ describe("Spotter Linq texting", () => {
       const result = parseSpotterText(input);
       expect(result.parsed).toEqual({
         kind: "workout",
-        exercise: "squat",
+        exercise: "Squat",
         sets: 1,
         reps: 8,
         weight: 50,
         unit: "kg",
       });
-      expect(result.reply).toBe("Logged squat: 1x8 @ 50kg.");
+      expect(result.reply).toBe("Logged Squat: 1x8 @ 50kg.");
     }
 
     const multi = parseSpotterText("squat 3x8 50kg");
     expect(multi.parsed).toEqual({
       kind: "workout",
-      exercise: "squat",
+      exercise: "Squat",
       sets: 3,
       reps: 8,
       weight: 50,
@@ -483,7 +483,7 @@ describe("sanitized DB diagnostic logging", () => {
       await recordOutgoingTurn({
         senderHash: "u_sensitive_hash_1234",
         reply: "Logged squat",
-        parsed: { kind: "workout", exercise: "squat", sets: 3, reps: 8, weight: 50, unit: "kg" },
+        parsed: { kind: "workout", exercise: "Squat", sets: 3, reps: 8, weight: 50, unit: "kg" },
         db: failingDb,
       });
 

@@ -93,3 +93,48 @@ export const EXERCISES_BY_MUSCLE: Record<MuscleGroup, readonly string[]> = {
 export const ALL_EXERCISES: readonly string[] = MUSCLE_GROUPS.flatMap(
   (group) => EXERCISES_BY_MUSCLE[group],
 );
+
+const EXERCISE_ALIASES: Record<string, string> = {
+  bench: "Bench press",
+  ohp: "Overhead press",
+  rdl: "Romanian deadlift",
+  dl: "Deadlift",
+  pulldown: "Lat pulldown",
+  "lat pulldown": "Lat pulldown",
+  curl: "Bicep curl",
+  curls: "Bicep curl",
+  pushup: "Push-up",
+  pushups: "Push-up",
+  "push-up": "Push-up",
+  "push-ups": "Push-up",
+};
+
+const EXERCISE_BY_LOWER = new Map<string, string>(
+  ALL_EXERCISES.map((name) => [name.toLowerCase(), name]),
+);
+
+export function normalizeExerciseName(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+
+  const lower = cleaned.toLowerCase();
+  const alias = EXERCISE_ALIASES[lower];
+  if (alias) return alias;
+
+  const exact = EXERCISE_BY_LOWER.get(lower);
+  if (exact) return exact;
+
+  if (lower.endsWith("es")) {
+    const noEs = lower.slice(0, -2);
+    const matchEs = EXERCISE_ALIASES[noEs] ?? EXERCISE_BY_LOWER.get(noEs);
+    if (matchEs) return matchEs;
+  }
+
+  if (lower.endsWith("s")) {
+    const noS = lower.slice(0, -1);
+    const matchS = EXERCISE_ALIASES[noS] ?? EXERCISE_BY_LOWER.get(noS);
+    if (matchS) return matchS;
+  }
+
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}

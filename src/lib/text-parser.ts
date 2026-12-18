@@ -1,3 +1,4 @@
+import { normalizeExerciseName } from "@/lib/exercises";
 import { lookupFoodNutrition } from "@/lib/text-sync";
 
 export type ParsedMessage =
@@ -127,15 +128,6 @@ function parseFoodItems(
   return items;
 }
 
-function normalizeExerciseName(raw: string): string {
-  const cleaned = raw.trim().replace(/\s+/g, " ");
-  const lower = cleaned.toLowerCase();
-  if (lower === "bench" || lower === "bench press") return "Bench press";
-  if (lower === "ohp") return "Overhead press";
-  if (lower === "rdl") return "Romanian deadlift";
-  return cleaned;
-}
-
 const WEIGHT_UNIT_PAT = "(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)";
 const NATURAL_WORKOUT_SETS_EX_REPS_RE = new RegExp(
   `^(?:did\\s+)?(\\d+)\\s+sets?\\s+(?:of\\s+)?([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)[,\\s]+(\\d+)\\s+reps?(?:[,\\s]+(?:@|at)?\\s*(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}?)?$`,
@@ -248,7 +240,7 @@ export function parseSpotterText(rawText: string): ParseResult {
   const lastMatch = text.match(/^last\s+(.+)$/i);
   if (lastMatch && lastMatch[1]) {
     return {
-      parsed: { kind: "last", exercise: lastMatch[1].trim() },
+      parsed: { kind: "last", exercise: normalizeExerciseName(lastMatch[1] ?? "") },
       reply: "Checking your last session...",
     };
   }
@@ -268,7 +260,7 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   const workoutMatch = text.match(WORKOUT_RE);
   if (workoutMatch) {
-    const exercise = (workoutMatch[1] ?? "").trim();
+    const exercise = normalizeExerciseName(workoutMatch[1] ?? "");
     const sets = Number.parseInt(workoutMatch[2] ?? "", 10);
     const reps = Number.parseInt(workoutMatch[3] ?? "", 10);
     const weight = workoutMatch[4] ? Number.parseFloat(workoutMatch[4]) : null;
@@ -285,7 +277,7 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   const singleWeightXReps = text.match(SINGLE_SET_WEIGHT_X_REPS_RE);
   if (singleWeightXReps) {
-    const exercise = (singleWeightXReps[1] ?? "").trim();
+    const exercise = normalizeExerciseName(singleWeightXReps[1] ?? "");
     const weight = Number.parseFloat(singleWeightXReps[2] ?? "");
     const unit = normalizeUnit(singleWeightXReps[3]) ?? "kg";
     const reps = Number.parseInt(singleWeightXReps[4] ?? "", 10);
@@ -299,7 +291,7 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   const singleReps = text.match(SINGLE_SET_REPS_RE);
   if (singleReps) {
-    const exercise = (singleReps[1] ?? "").trim();
+    const exercise = normalizeExerciseName(singleReps[1] ?? "");
     const reps = Number.parseInt(singleReps[2] ?? "", 10);
     const weight = singleReps[3] ? Number.parseFloat(singleReps[3]) : null;
     const unit = normalizeUnit(singleReps[4]) ?? (weight !== null ? "kg" : null);

@@ -86,7 +86,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
   it("natural workout sentence saves a workout", async () => {
     globalThis.fetch = mockGeminiResponse({
       intent: "workout",
-      exercise: "bench press",
+      exercise: "Bench press",
       sets: 3,
       reps: 10,
       weight: 40,
@@ -103,7 +103,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(res.saved).toBe(true);
     expect(res.parsed).toEqual({
       kind: "workout",
-      exercise: "bench press",
+      exercise: "Bench press",
       sets: 3,
       reps: 10,
       weight: 40,
@@ -446,7 +446,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
       ],
       [
         "3 sets of 10 squats at 60kg",
-        { kind: "workout", exercise: "squats", sets: 3, reps: 10, weight: 60, unit: "kg" },
+        { kind: "workout", exercise: "Squat", sets: 3, reps: 10, weight: 60, unit: "kg" },
       ],
       [
         "bench 40 kilos for 10",
@@ -493,5 +493,38 @@ describe("AI fallback for natural texts (Gemini)", () => {
       expect(res.parsed).toEqual({ kind: "unknown" });
       expect(res.reply).toContain(snippet);
     }
+  });
+
+  it("normalizes exercise names (squats, curls, pushups, dl, unknown) and LAST lookups", async () => {
+    delete process.env["GEMINI_API_KEY"];
+    const { db } = createMockDb();
+
+    const workoutCases: Array<[string, string]> = [
+      ["squats 3x8 60kg", "Squat"],
+      ["curls 3x12 15kg", "Bicep curl"],
+      ["pushups 3x15", "Push-up"],
+      ["dl 3x5 100kg", "Deadlift"],
+      ["farmer walk 3x30", "Farmer walk"],
+    ];
+
+    for (const [text, expectedExercise] of workoutCases) {
+      const res = await processSpotterTurn({
+        senderHash: DEMO_SENDER_HASH,
+        text,
+        db,
+      });
+      expect(res.parsed.kind).toBe("workout");
+      if (res.parsed.kind === "workout") {
+        expect(res.parsed.exercise).toBe(expectedExercise);
+      }
+      expect(res.reply).toContain(expectedExercise);
+    }
+
+    const lastRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "LAST squats",
+      db,
+    });
+    expect(lastRes.parsed).toEqual({ kind: "last", exercise: "Squat" });
   });
 });

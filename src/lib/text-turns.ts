@@ -1,6 +1,7 @@
 import { createHmac, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifyIntentWithGemini } from "./ai-intent";
+import { normalizeExerciseName } from "./exercises";
 import { STARTER_PLANS } from "./plans";
 import {
   extractFoodMacros,
@@ -127,7 +128,7 @@ function mapAiIntentToTurn(
   if (aiIntent.intent === "workout") {
     const parsed: ParsedMessage = {
       kind: "workout",
-      exercise: aiIntent.exercise,
+      exercise: normalizeExerciseName(aiIntent.exercise),
       sets: aiIntent.sets,
       reps: aiIntent.reps,
       weight: aiIntent.weight ?? null,
@@ -159,7 +160,7 @@ function mapAiIntentToTurn(
   if (aiIntent.intent === "query") {
     const parsed: ParsedMessage =
       aiIntent.query === "last"
-        ? { kind: "last", exercise: aiIntent.exercise ?? "" }
+        ? { kind: "last", exercise: normalizeExerciseName(aiIntent.exercise ?? "") }
         : { kind: aiIntent.query };
     return { parsed, reply: "" };
   }

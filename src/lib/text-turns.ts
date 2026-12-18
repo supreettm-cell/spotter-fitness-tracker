@@ -105,7 +105,11 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
         saved = false;
         finalReply = "Sorry, couldn't save your signup right now. Please try again.";
       } else {
-        finalReply = `${reply} Your link code is ${code}. Enter it in the app under Link texts.`;
+        finalReply =
+          `Hey, I'm Spotter, your gym buddy. Text me what you did:\n` +
+          `- squat 3x8 50kg (or one set: squat 50kg x8)\n` +
+          `- chicken biryani 30p 700cal\n` +
+          `Your link code: ${code}. Open spotter-fitness-tracker.vercel.app/log, tap Link texts and enter it to see everything in the app.`;
       }
     } else {
       const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
@@ -114,7 +118,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
         saved = false;
         finalReply = "Sorry, couldn't look up your link code right now. Please try again.";
       } else {
-        finalReply = `Your link code is ${code}. Enter it in the app under Link texts.`;
+        finalReply = `Your link code: ${code}. Open spotter-fitness-tracker.vercel.app/log, tap Link texts and enter it to see everything in the app.`;
       }
     }
   }

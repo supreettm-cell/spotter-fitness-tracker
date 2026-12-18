@@ -52,7 +52,13 @@ export async function handleTextSyncAckPost(
 
   if (updateErr) {
     logTextDbError("chat_turns.ack", updateErr);
-    return Response.json({ error: "Failed to acknowledge turns" }, { status: 500 });
+    return Response.json(
+      {
+        error: "Failed to acknowledge turns",
+        code: (updateErr as { code?: string }).code ?? null,
+      },
+      { status: 500 },
+    );
   }
 
   return Response.json({ ok: true, synced: ids.length }, { status: 200 });

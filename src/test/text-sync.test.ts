@@ -127,7 +127,8 @@ describe("text-sync", () => {
     expect(users).toHaveLength(1);
     const code = users[0].link_code;
     expect(code).toMatch(/^[A-Z2-9]{6}$/);
-    expect(res.reply).toContain(`Your link code is ${code}. Enter it in the app under Link texts.`);
+    expect(res.reply).toContain(`Your link code: ${code}.`);
+    expect(res.reply).toContain("Hey, I'm Spotter, your gym buddy.");
   });
 
   it("replies with the sender's link code on LINK", async () => {
@@ -142,7 +143,9 @@ describe("text-sync", () => {
 
     expect(res.saved).toBe(true);
     expect(res.parsed.kind).toBe("link");
-    expect(res.reply).toBe("Your link code is ABC234. Enter it in the app under Link texts.");
+    expect(res.reply).toBe(
+      "Your link code: ABC234. Open spotter-fitness-tracker.vercel.app/log, tap Link texts and enter it to see everything in the app.",
+    );
   });
 
   it("GET /api/text-sync returns only that code's unsynced workout/food items and 404 for unknown", async () => {
@@ -322,6 +325,38 @@ describe("text-sync", () => {
       const result = await syncTextedItems("local", "ABC234");
       expect(result).toEqual({ syncedCount: 1, invalidCode: false, failed: true });
       expect(ackedIds).toEqual(["t1"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("syncTextedItems module-level lock runs only once for concurrent calls", async () => {
+    const { syncTextedItems } = await import("@/lib/text-sync");
+    let fetchCount = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/text-sync?")) {
+        fetchCount += 1;
+        await new Promise((r) => setTimeout(r, 20));
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const [r1, r2] = await Promise.all([
+        syncTextedItems("local", "ABC234"),
+        syncTextedItems("local", "ABC234"),
+      ]);
+      expect(r1).toEqual({ syncedCount: 0, invalidCode: false });
+      expect(r2).toEqual({ syncedCount: 0, invalidCode: false });
+      expect(fetchCount).toBe(1);
     } finally {
       globalThis.fetch = originalFetch;
     }

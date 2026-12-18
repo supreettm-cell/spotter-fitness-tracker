@@ -66,7 +66,23 @@ interface SyncTurnItem {
   created_at: string;
 }
 
-export async function syncTextedItems(
+let inFlightSync: Promise<{ syncedCount: number; invalidCode: boolean; failed?: boolean }> | null =
+  null;
+
+export function syncTextedItems(
+  mode: TrackerMode,
+  code: string,
+): Promise<{ syncedCount: number; invalidCode: boolean; failed?: boolean }> {
+  if (inFlightSync) {
+    return inFlightSync;
+  }
+  inFlightSync = runSyncTextedItems(mode, code).finally(() => {
+    inFlightSync = null;
+  });
+  return inFlightSync;
+}
+
+async function runSyncTextedItems(
   mode: TrackerMode,
   code: string,
 ): Promise<{ syncedCount: number; invalidCode: boolean; failed?: boolean }> {

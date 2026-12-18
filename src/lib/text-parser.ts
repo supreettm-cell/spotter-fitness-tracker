@@ -30,6 +30,12 @@ const HELP_EXAMPLES =
 const WORKOUT_RE =
   /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×]\s*(\d+)(?:\s*(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?)?$/i;
 
+const SINGLE_SET_WEIGHT_X_REPS_RE =
+  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s*[xX×]\s*(\d+)$/i;
+
+const SINGLE_SET_REPS_RE =
+  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*reps?(?:\s*(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?)?$/i;
+
 const FOOD_WORDS_RE =
   /\b(eggs?|dal|rice|chicken|paneer|tofu|oats|oatmeal|milk|yogurt|shake|banana|apple|bread|roti|chapati|fish|beef|pork|turkey|salad|soup|beans|lentils|whey|protein|cheese|nuts|almonds)\b/i;
 
@@ -130,11 +136,40 @@ export function parseSpotterText(rawText: string): ParseResult {
     const weight = workoutMatch[4] ? Number.parseFloat(workoutMatch[4]) : null;
     const unit = normalizeUnit(workoutMatch[5]) ?? (weight !== null ? "kg" : null);
 
-    if (sets > 0 && reps > 0) {
+    if (sets > 0 && reps > 0 && !(weight === null && sets >= 20)) {
       const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
       return {
         parsed: { kind: "workout", exercise, sets, reps, weight, unit },
         reply: `Logged ${exercise}: ${sets}x${reps}${weightText}.`,
+      };
+    }
+  }
+
+  const singleWeightXReps = text.match(SINGLE_SET_WEIGHT_X_REPS_RE);
+  if (singleWeightXReps) {
+    const exercise = singleWeightXReps[1].trim();
+    const weight = Number.parseFloat(singleWeightXReps[2]);
+    const unit = normalizeUnit(singleWeightXReps[3]) ?? "kg";
+    const reps = Number.parseInt(singleWeightXReps[4], 10);
+    if (reps > 0 && Number.isFinite(weight)) {
+      return {
+        parsed: { kind: "workout", exercise, sets: 1, reps, weight, unit },
+        reply: `Logged ${exercise}: 1x${reps} @ ${weight}${unit}.`,
+      };
+    }
+  }
+
+  const singleReps = text.match(SINGLE_SET_REPS_RE);
+  if (singleReps) {
+    const exercise = singleReps[1].trim();
+    const reps = Number.parseInt(singleReps[2], 10);
+    const weight = singleReps[3] ? Number.parseFloat(singleReps[3]) : null;
+    const unit = normalizeUnit(singleReps[4]) ?? (weight !== null ? "kg" : null);
+    if (reps > 0) {
+      const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
+      return {
+        parsed: { kind: "workout", exercise, sets: 1, reps, weight, unit },
+        reply: `Logged ${exercise}: 1x${reps}${weightText}.`,
       };
     }
   }

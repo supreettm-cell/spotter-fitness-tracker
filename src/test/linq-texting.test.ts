@@ -152,6 +152,31 @@ describe("Spotter Linq texting", () => {
     expect(result.reply).toContain("3x8");
   });
 
+  it("parses single-set workout shorthand", () => {
+    for (const input of ["squat 50kg x8", "squat 8 reps 50kg", "squat 50 x 8"]) {
+      const result = parseSpotterText(input);
+      expect(result.parsed).toEqual({
+        kind: "workout",
+        exercise: "squat",
+        sets: 1,
+        reps: 8,
+        weight: 50,
+        unit: "kg",
+      });
+      expect(result.reply).toBe("Logged squat: 1x8 @ 50kg.");
+    }
+
+    const multi = parseSpotterText("squat 3x8 50kg");
+    expect(multi.parsed).toEqual({
+      kind: "workout",
+      exercise: "squat",
+      sets: 3,
+      reps: 8,
+      weight: 50,
+      unit: "kg",
+    });
+  });
+
   it("parses food text", () => {
     const result = parseSpotterText("2 eggs and dal");
     expect(result.parsed).toEqual({

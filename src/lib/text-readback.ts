@@ -53,10 +53,16 @@ export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): s
   const grouped = new Map<string, string[]>();
   let protein = 0;
   let calories = 0;
+  let goal = 120;
 
   const chronological = [...turns].reverse();
   for (const turn of chronological) {
-    if (!turn.parsed || istDayKey(turn.created_at) !== todayKey) continue;
+    if (!turn.parsed) continue;
+    if (turn.parsed.kind === "goal") {
+      goal = turn.parsed.grams;
+      continue;
+    }
+    if (istDayKey(turn.created_at) !== todayKey) continue;
     if (turn.parsed.kind === "workout") {
       const w = turn.parsed.weight !== null ? ` @ ${turn.parsed.weight}${turn.parsed.unit ?? "kg"}` : "";
       const entry = `${turn.parsed.sets}x${turn.parsed.reps}${w}`;
@@ -77,7 +83,7 @@ export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): s
     return "No workouts or meals logged today yet. Text a set or meal to start!";
   }
 
-  const foodPart = `Food: ${protein}g protein, ${calories} kcal.`;
+  const foodPart = `Food: ${protein}/${goal}g protein, ${calories} kcal.`;
   if (grouped.size === 0) {
     return clampReply(`Today: no sets yet. ${foodPart}`);
   }

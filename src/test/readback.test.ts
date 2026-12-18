@@ -45,7 +45,7 @@ describe("read-back text commands", () => {
   it("builds TODAY reply from IST turns", () => {
     const reply = buildTodayReply(sampleTurns, now);
     expect(reply).toContain("squat 3x8 @ 50kg");
-    expect(reply).toContain("61g protein, 990 kcal");
+    expect(reply).toContain("61/120g protein, 990 kcal");
     expect(reply).not.toContain("bench");
     expect(reply.length).toBeLessThanOrEqual(320);
   });

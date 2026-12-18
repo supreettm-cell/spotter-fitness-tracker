@@ -153,7 +153,7 @@ describe("stress-test fixes", () => {
       },
     ];
     const reply = buildTodayReply(turns, now);
-    expect(reply).toBe("Today: Squat 3x8 @ 50kg, 3x5 @ 80kg. Bench press 3x8 @ 40kg. Food: 0g protein, 0 kcal.");
+    expect(reply).toBe("Today: Squat 3x8 @ 50kg, 3x5 @ 80kg. Bench press 3x8 @ 40kg. Food: 0/120g protein, 0 kcal.");
   });
 
   it("TODAY and PROTEIN after ate 200g chicken breast show 54g, and negative weight is rejected", () => {
@@ -165,7 +165,7 @@ describe("stress-test fixes", () => {
         parsed: chicken.parsed,
       },
     ];
-    expect(buildTodayReply(turns, now)).toContain("54g protein, 330 kcal");
+    expect(buildTodayReply(turns, now)).toContain("54/120g protein, 330 kcal");
     expect(buildProteinReply(turns, now)).toContain("54g");
 
     const neg = parseSpotterText("squat 3x8 -50kg");

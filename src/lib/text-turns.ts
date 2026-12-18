@@ -2,7 +2,12 @@ import { createHmac, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifyIntentWithGemini } from "./ai-intent";
 import { STARTER_PLANS } from "./plans";
-import { HELP_SHORT, parseSpotterText, type ParsedMessage } from "./text-parser";
+import {
+  extractFoodMacros,
+  HELP_SHORT,
+  parseSpotterText,
+  type ParsedMessage,
+} from "./text-parser";
 import {
   buildLastReply,
   buildProteinReply,
@@ -189,6 +194,26 @@ function isQuestionText(text: string): boolean {
   return trimmed.endsWith("?") || QUESTION_WORDS_RE.test(trimmed);
 }
 
+function builtInQuestionTip(text: string): string | null {
+  const lower = text.toLowerCase();
+  if (/\bprotein\b/.test(lower) && /\b(hostel|mess|hit|cheap|get|eat)\b/.test(lower)) {
+    return "Hostel protein: eggs (6g each), dal (9g a bowl), paneer (18g per 100g), milk (8g a glass), soya chunks (26g per 50g), whey if you can. Aim for 1.6g per kg of bodyweight.";
+  }
+  if (/\b(sets?|reps?)\b/.test(lower)) {
+    return "For muscle & strength: 3-4 sets of 6-12 reps per exercise, 2-3 hard exercises per muscle, 90s-2m rest.";
+  }
+  if (/\brest\s+days?\b|\brecovery\b/.test(lower)) {
+    return "Take 1-2 rest days a week. Sleep 7-8h, hit your protein, and keep steps light on off days.";
+  }
+  if (/\bcreatine\b/.test(lower)) {
+    return "Creatine monohydrate: 3-5g daily, any time, with water. No loading phase needed.";
+  }
+  if (/\b(bulk|bulking|cut|cutting)\b/.test(lower)) {
+    return "Bulking: +250-300 kcal surplus with 1.6g/kg protein. Cutting: -300-500 kcal deficit, keep protein high and lift heavy.";
+  }
+  return null;
+}
+
 export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
   let parsed: ParsedMessage;
   let finalReply: string;
@@ -202,7 +227,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       finalReply = mapped.reply;
     } else if (isQuestionText(input.text)) {
       parsed = { kind: "unknown" };
-      finalReply = HELP_SHORT;
+      finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
     } else {
       const ruleResult = parseSpotterText(input.text);
       parsed = ruleResult.parsed;
@@ -221,8 +246,23 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
         finalReply = mapped.reply;
       } else if (isQuestionText(input.text)) {
         parsed = { kind: "unknown" };
-        finalReply = HELP_SHORT;
+        finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
       }
+    }
+  }
+
+  if (parsed.kind === "food") {
+    const macros = extractFoodMacros(input.text);
+    if (macros.protein_grams !== undefined || macros.calories !== undefined) {
+      const protein_grams = macros.protein_grams ?? parsed.protein_grams ?? 0;
+      const calories = macros.calories ?? parsed.calories ?? 0;
+      parsed = {
+        ...parsed,
+        protein_grams,
+        calories,
+      };
+      const foodLabel = parsed.items.map((item) => item.name).join(", ") || "food";
+      finalReply = `Logged food: ${foodLabel} (${protein_grams}g protein, ${calories} kcal).`;
     }
   }
 

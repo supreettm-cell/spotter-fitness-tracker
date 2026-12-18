@@ -56,15 +56,15 @@ const FOOD_ITEM_RE = /^(\d+(?:\.\d+)?)\s*(?:(g|kg|ml|l|oz|cup|cups|tbsp|tsp|scoo
 function normalizeUnit(raw: string | undefined): "kg" | "lb" | null {
   if (!raw) return null;
   const lower = raw.toLowerCase();
-  if (lower.startsWith("kg")) return "kg";
-  if (lower.startsWith("lb")) return "lb";
+  if (lower.startsWith("kg") || lower.startsWith("kilo")) return "kg";
+  if (lower.startsWith("lb") || lower.startsWith("pound")) return "lb";
   return null;
 }
 
-const FOOD_PROTEIN_RE = /\b(\d+(?:\.\d+)?)\s*(?:g\s*protein|protein|p)\b/gi;
+const FOOD_PROTEIN_RE = /\b(\d+(?:\.\d+)?)\s*(?:(?:g|grams?)\s*protein|protein|p)\b/gi;
 const FOOD_CALORIES_RE = /\b(\d+(?:\.\d+)?)\s*(?:kcal|calories|cal)\b/gi;
 
-function extractFoodMacros(text: string): {
+export function extractFoodMacros(text: string): {
   cleanedText: string;
   protein_grams?: number;
   calories?: number;
@@ -127,6 +127,99 @@ function parseFoodItems(
   return items;
 }
 
+function normalizeExerciseName(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, " ");
+  const lower = cleaned.toLowerCase();
+  if (lower === "bench" || lower === "bench press") return "Bench press";
+  if (lower === "ohp") return "Overhead press";
+  if (lower === "rdl") return "Romanian deadlift";
+  return cleaned;
+}
+
+const WEIGHT_UNIT_PAT = "(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)";
+const NATURAL_WORKOUT_SETS_EX_REPS_RE = new RegExp(
+  `^(?:did\\s+)?(\\d+)\\s+sets?\\s+(?:of\\s+)?([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)[,\\s]+(\\d+)\\s+reps?(?:[,\\s]+(?:@|at)?\\s*(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}?)?$`,
+  "i",
+);
+const NATURAL_WORKOUT_EX_SETS_REPS_RE = new RegExp(
+  `^([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)\\s+(\\d+)\\s+sets?[,\\s]+(\\d+)\\s+reps?(?:[,\\s]+(?:@|at)?\\s*(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}?)?$`,
+  "i",
+);
+const NATURAL_WORKOUT_SETS_REPS_EX_RE = new RegExp(
+  `^(?:did\\s+)?(\\d+)\\s+sets?\\s+(?:of\\s+)?(\\d+)\\s+(?:reps?\\s+(?:of\\s+)?)?([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)(?:\\s+(?:@|at)\\s*(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}?)?$`,
+  "i",
+);
+const NATURAL_WORKOUT_EX_WEIGHT_FOR_REPS_RE = new RegExp(
+  `^([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)\\s+(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}\\s+for\\s+(\\d+)(?:\\s+reps?)?$`,
+  "i",
+);
+
+function parseNaturalWorkout(text: string): ParseResult | null {
+  const m1 = text.match(NATURAL_WORKOUT_SETS_EX_REPS_RE);
+  if (m1) {
+    const sets = Number.parseInt(m1[1] ?? "", 10);
+    const exercise = normalizeExerciseName(m1[2] ?? "");
+    const reps = Number.parseInt(m1[3] ?? "", 10);
+    const weight = m1[4] ? Number.parseFloat(m1[4]) : null;
+    const unit = normalizeUnit(m1[5]) ?? (weight !== null ? "kg" : null);
+    if (sets > 0 && reps > 0 && exercise) {
+      const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
+      return {
+        parsed: { kind: "workout", exercise, sets, reps, weight, unit },
+        reply: `Logged ${exercise}: ${sets}x${reps}${weightText}.`,
+      };
+    }
+  }
+
+  const m2 = text.match(NATURAL_WORKOUT_EX_SETS_REPS_RE);
+  if (m2) {
+    const exercise = normalizeExerciseName(m2[1] ?? "");
+    const sets = Number.parseInt(m2[2] ?? "", 10);
+    const reps = Number.parseInt(m2[3] ?? "", 10);
+    const weight = m2[4] ? Number.parseFloat(m2[4]) : null;
+    const unit = normalizeUnit(m2[5]) ?? (weight !== null ? "kg" : null);
+    if (sets > 0 && reps > 0 && exercise) {
+      const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
+      return {
+        parsed: { kind: "workout", exercise, sets, reps, weight, unit },
+        reply: `Logged ${exercise}: ${sets}x${reps}${weightText}.`,
+      };
+    }
+  }
+
+  const m3 = text.match(NATURAL_WORKOUT_SETS_REPS_EX_RE);
+  if (m3) {
+    const sets = Number.parseInt(m3[1] ?? "", 10);
+    const reps = Number.parseInt(m3[2] ?? "", 10);
+    const exercise = normalizeExerciseName(m3[3] ?? "");
+    const weight = m3[4] ? Number.parseFloat(m3[4]) : null;
+    const unit = normalizeUnit(m3[5]) ?? (weight !== null ? "kg" : null);
+    if (sets > 0 && reps > 0 && exercise) {
+      const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
+      return {
+        parsed: { kind: "workout", exercise, sets, reps, weight, unit },
+        reply: `Logged ${exercise}: ${sets}x${reps}${weightText}.`,
+      };
+    }
+  }
+
+  const m4 = text.match(NATURAL_WORKOUT_EX_WEIGHT_FOR_REPS_RE);
+  if (m4) {
+    const exercise = normalizeExerciseName(m4[1] ?? "");
+    const weight = Number.parseFloat(m4[2] ?? "");
+    const unit = normalizeUnit(m4[3]) ?? "kg";
+    const reps = Number.parseInt(m4[4] ?? "", 10);
+    if (reps > 0 && Number.isFinite(weight) && exercise) {
+      return {
+        parsed: { kind: "workout", exercise, sets: 1, reps, weight, unit },
+        reply: `Logged ${exercise}: 1x${reps} @ ${weight}${unit}.`,
+      };
+    }
+  }
+
+  return null;
+}
+
 export function parseSpotterText(rawText: string): ParseResult {
   const text = rawText.trim();
 
@@ -166,6 +259,11 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   if (/^help$/i.test(text)) {
     return { parsed: { kind: "help" }, reply: HELP_TEXT };
+  }
+
+  const naturalWorkout = parseNaturalWorkout(text);
+  if (naturalWorkout) {
+    return naturalWorkout;
   }
 
   const workoutMatch = text.match(WORKOUT_RE);

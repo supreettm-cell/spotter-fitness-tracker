@@ -409,4 +409,89 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(res.parsed).toEqual({ kind: "plan", goal: "full body" });
     expect(insertedRows[0]?.["parsed"]).toEqual({ kind: "plan", goal: "full body" });
   });
+
+  it("macro regex overrides AI food macros when text specifies protein/calories", async () => {
+    globalThis.fetch = mockGeminiResponse({
+      intent: "food",
+      name: "biryani",
+      quantity: 1,
+    });
+    const { db } = createMockDb();
+
+    const res = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "had biryani for lunch, maybe 30g protein",
+      db,
+    });
+
+    expect(res.parsed).toMatchObject({
+      kind: "food",
+      protein_grams: 30,
+    });
+    expect(res.reply).toContain("30g protein");
+  });
+
+  it("natural workout sentences work in rule parser when AI is unavailable", async () => {
+    delete process.env["GEMINI_API_KEY"];
+    const { db } = createMockDb();
+
+    const cases: Array<[string, Record<string, unknown>]> = [
+      [
+        "did 3 sets of bench, 10 reps, 40 kilos",
+        { kind: "workout", exercise: "Bench press", sets: 3, reps: 10, weight: 40, unit: "kg" },
+      ],
+      [
+        "bench 3 sets 10 reps 40 kg",
+        { kind: "workout", exercise: "Bench press", sets: 3, reps: 10, weight: 40, unit: "kg" },
+      ],
+      [
+        "3 sets of 10 squats at 60kg",
+        { kind: "workout", exercise: "squats", sets: 3, reps: 10, weight: 60, unit: "kg" },
+      ],
+      [
+        "bench 40 kilos for 10",
+        { kind: "workout", exercise: "Bench press", sets: 1, reps: 10, weight: 40, unit: "kg" },
+      ],
+      [
+        "ohp 3 sets 8 reps 95 pounds",
+        { kind: "workout", exercise: "Overhead press", sets: 3, reps: 8, weight: 95, unit: "lb" },
+      ],
+      [
+        "rdl 3 sets 10 reps 80 kgs",
+        { kind: "workout", exercise: "Romanian deadlift", sets: 3, reps: 10, weight: 80, unit: "kg" },
+      ],
+    ];
+
+    for (const [text, expected] of cases) {
+      const res = await processSpotterTurn({
+        senderHash: DEMO_SENDER_HASH,
+        text,
+        db,
+      });
+      expect(res.parsed).toEqual(expected);
+    }
+  });
+
+  it("built-in question tips reply when AI is unavailable", async () => {
+    delete process.env["GEMINI_API_KEY"];
+    const { db } = createMockDb();
+
+    const cases: Array<[string, string]> = [
+      ["how do I hit protein in hostel?", "Hostel protein: eggs"],
+      ["how many sets and reps should I do?", "3-4 sets of 6-12 reps"],
+      ["should I take rest days?", "1-2 rest days a week"],
+      ["should I take creatine?", "Creatine monohydrate"],
+      ["should I be bulking or cutting?", "Bulking:"],
+    ];
+
+    for (const [text, snippet] of cases) {
+      const res = await processSpotterTurn({
+        senderHash: DEMO_SENDER_HASH,
+        text,
+        db,
+      });
+      expect(res.parsed).toEqual({ kind: "unknown" });
+      expect(res.reply).toContain(snippet);
+    }
+  });
 });

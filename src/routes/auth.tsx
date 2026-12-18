@@ -44,6 +44,7 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkEmail, setCheckEmail] = useState(false);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data }) => {
@@ -64,15 +65,25 @@ function AuthPage() {
       return;
     }
     setBusy(true);
+    setUnconfirmedEmail(null);
     try {
       if (mode === "signup" && guestUser?.is_anonymous) {
-        const { error } = await supabase.auth.updateUser(
-          { email: parsed.data.email, password: parsed.data.password },
+        const { data: emailData, error: emailErr } = await supabase.auth.updateUser(
+          { email: parsed.data.email },
           { emailRedirectTo: window.location.origin + "/log" },
         );
-        if (error) throw error;
-        toast.success("Account created");
-        await navigate({ to: "/log", replace: true });
+        if (emailErr) throw emailErr;
+
+        if (emailData.user?.email_confirmed_at) {
+          const { error: pwErr } = await supabase.auth.updateUser({
+            password: parsed.data.password,
+          });
+          if (pwErr) throw pwErr;
+          toast.success("Account created");
+          await navigate({ to: "/log", replace: true });
+        } else {
+          setCheckEmail(true);
+        }
       } else if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           ...parsed.data,
@@ -92,8 +103,15 @@ function AuthPage() {
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Something went wrong";
-      if (/weak.?password|at least 6/i.test(msg)) {
+      if (/invalid login credentials/i.test(msg)) {
+        toast.error("Wrong email or password");
+      } else if (/email not confirmed/i.test(msg)) {
+        setUnconfirmedEmail(parsed.data.email);
+        toast.error("Confirm your email first");
+      } else if (/at least 6/i.test(msg)) {
         toast.error("Use at least 6 characters");
+      } else if (/weak.?password|easy to guess/i.test(msg)) {
+        toast.error("Choose a stronger password");
       } else if (/already registered|already exists|user_already_exists/i.test(msg)) {
         if (!(mode === "signup" && guestUser?.is_anonymous)) {
           setMode("login");
@@ -157,7 +175,9 @@ function AuthPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               {guestUser?.is_anonymous && mode === "signup"
                 ? "Keep your guest history and make sign-in available on other devices."
-                : "You can also go back and keep tracking as a guest."}
+                : guestUser?.is_anonymous && mode === "login"
+                  ? "Signing in replaces your current guest session; guest data stays on the guest profile."
+                  : "You can also go back and keep tracking as a guest."}
             </p>
           </div>
           <div className="space-y-2">
@@ -197,6 +217,29 @@ function AuthPage() {
               "Sign up"
             )}
           </Button>
+          {unconfirmedEmail && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              className="w-full rounded-xl"
+              onClick={async () => {
+                setBusy(true);
+                const { error } = await supabase.auth.resend({
+                  type: "signup",
+                  email: unconfirmedEmail,
+                });
+                setBusy(false);
+                if (error) {
+                  toast.error(error.message);
+                } else {
+                  toast.success("Confirmation email resent");
+                }
+              }}
+            >
+              Resend confirmation email
+            </Button>
+          )}
           <p className="text-center text-sm text-muted-foreground">
             {mode === "login" ? "Need an email account?" : "Already have an account?"}{" "}
             <button

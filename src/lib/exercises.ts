@@ -98,6 +98,7 @@ const EXERCISE_ALIASES: Record<string, string> = {
   bench: "Bench press",
   ohp: "Overhead press",
   rdl: "Romanian deadlift",
+  deadlfit: "Deadlift",
   dl: "Deadlift",
   pulldown: "Lat pulldown",
   "lat pulldown": "Lat pulldown",

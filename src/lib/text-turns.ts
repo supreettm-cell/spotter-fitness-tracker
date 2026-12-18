@@ -200,6 +200,9 @@ function shouldPreferAiFirst(text: string): boolean {
   const trimmed = text.trim();
   const words = trimmed.split(/\s+/).filter(Boolean);
   const hasNumberUnit = /\b\d+(?:\.\d+)?\s*(?:x\d+|kg|lbs?|g|p|k?cal)\b/i.test(trimmed);
+  if (hasNumberUnit && !trimmed.endsWith("?") && !QUESTION_WORDS_RE.test(trimmed)) {
+    return false;
+  }
   return (
     trimmed.endsWith("?") ||
     (words.length > 6 && !hasNumberUnit) ||
@@ -302,7 +305,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
         parsed = { kind: "unknown" };
         finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
       }
-    } else if (ruleResult.parsed.kind === "workout") {
+    } else if (ruleResult.parsed.kind === "workout" || ruleResult.parsed.kind === "food") {
       parsed = ruleResult.parsed;
       finalReply = ruleResult.reply;
     }

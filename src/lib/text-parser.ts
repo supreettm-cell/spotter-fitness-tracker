@@ -499,6 +499,16 @@ export function parseSpotterText(rawText: string): ParseResult {
     !isQuestion &&
     cleanedText.length > 0 &&
     (FOOD_WORDS_RE.test(cleanedText) || /^\d+\s+[a-zA-Z]/.test(cleanedText) || hasExplicitMacros);
+  if (/\b\d+\s*[x×]\s*\d+\b/i.test(text) && /\s+and\s+/i.test(text)) {
+    const firstPart = text.split(/\s+and\s+/i)[0]?.trim();
+    if (firstPart) {
+      const workoutResult = parseSpotterText(firstPart);
+      if (workoutResult.parsed.kind === "workout") {
+        return workoutResult;
+      }
+    }
+  }
+
   if (hasFoodSignal) {
     const items = parseFoodItems(cleanedText, hasExplicitMacros);
     if (items.length > 0) {

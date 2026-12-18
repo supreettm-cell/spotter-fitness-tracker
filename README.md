@@ -62,7 +62,7 @@ Live app: [spotter-fitness-tracker.vercel.app](https://spotter-fitness-tracker.v
 
 ## Tools & AI Used
 
-Lovable, Antigravity, ChatGPT, Hark, Linq, Supabase, Vercel.
+Lovable, Antigravity, Gemini, ChatGPT, Hark, Linq, Supabase, Vercel.
 
 ## Local Setup
 

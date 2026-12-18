@@ -209,9 +209,13 @@ export function parseSpotterText(rawText: string): ParseResult {
     }
   }
 
+  const isQuestion =
+    /\?$/.test(text.trim()) ||
+    /^(how\s+much|how\s+many|what|when|why|can\s+i|should\s+i)\b/i.test(text.trim());
   const { cleanedText, protein_grams, calories } = extractFoodMacros(text);
   const hasExplicitMacros = protein_grams !== undefined || calories !== undefined;
   const hasFoodSignal =
+    !isQuestion &&
     cleanedText.length > 0 &&
     (FOOD_WORDS_RE.test(cleanedText) || /^\d+\s+[a-zA-Z]/.test(cleanedText) || hasExplicitMacros);
   if (hasFoodSignal) {

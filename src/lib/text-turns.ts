@@ -1,5 +1,7 @@
 import { createHmac, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { classifyIntentWithGemini } from "./ai-intent";
+import { STARTER_PLANS } from "./plans";
 import { parseSpotterText, type ParsedMessage } from "./text-parser";
 import {
   buildLastReply,
@@ -97,10 +99,64 @@ export function logTextDbError(
   });
 }
 
+function formatStarterPlanReply(goal?: "full body" | "upper lower" | "push pull legs"): string {
+  const targetName =
+    goal === "upper lower"
+      ? "Upper/Lower"
+      : goal === "push pull legs"
+        ? "Push Pull Legs"
+        : "Full Body";
+  const plan = STARTER_PLANS.find((p) => p.name === targetName) ?? STARTER_PLANS[0];
+  const day = plan?.days[0];
+  if (!day) {
+    return "Full Body A: Squat 3x8, Bench press 3x8, Barbell row 3x8, Overhead press 3x10, Bicep curl 2x12. Text your sets as you go.";
+  }
+  const exercises = day.exercises.map((e) => `${e.name} ${e.sets}x${e.reps}`).join(", ");
+  return `${day.name}: ${exercises}. Text your sets as you go.`;
+}
+
 export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
-  const { parsed, reply } = parseSpotterText(input.text);
-  let finalReply = reply;
+  const initial = parseSpotterText(input.text);
+  let parsed = initial.parsed;
+  let finalReply = initial.reply;
   let saved = true;
+
+  if (parsed.kind === "unknown") {
+    const aiIntent = await classifyIntentWithGemini(input.text);
+    if (aiIntent.intent === "workout") {
+      parsed = {
+        kind: "workout",
+        exercise: aiIntent.exercise,
+        sets: aiIntent.sets,
+        reps: aiIntent.reps,
+        weight: aiIntent.weight ?? null,
+        unit: aiIntent.unit ?? null,
+      };
+      const weightPart =
+        parsed.weight !== null ? ` ${parsed.weight}${parsed.unit ?? "kg"}` : "";
+      finalReply = `Logged ${parsed.exercise} ${parsed.sets}x${parsed.reps}${weightPart}.`;
+    } else if (aiIntent.intent === "food") {
+      parsed = {
+        kind: "food",
+        items: [{ name: aiIntent.name, quantity: aiIntent.quantity ?? 1 }],
+        protein_grams: aiIntent.protein_grams,
+        calories: aiIntent.calories,
+      };
+      const proteinPart =
+        aiIntent.protein_grams !== undefined ? ` (${aiIntent.protein_grams}g protein)` : "";
+      finalReply = `Logged ${aiIntent.name}${proteinPart}.`;
+    } else if (aiIntent.intent === "query") {
+      if (aiIntent.query === "last") {
+        parsed = { kind: "last", exercise: aiIntent.exercise ?? "" };
+      } else {
+        parsed = { kind: aiIntent.query };
+      }
+    } else if (aiIntent.intent === "plan") {
+      finalReply = formatStarterPlanReply(aiIntent.goal);
+    } else if (aiIntent.intent === "chat") {
+      finalReply = aiIntent.reply.slice(0, 300);
+    }
+  }
 
   const isDemoSender = input.senderHash.startsWith("u_demo");
 

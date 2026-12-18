@@ -527,4 +527,42 @@ describe("AI fallback for natural texts (Gemini)", () => {
     });
     expect(lastRes.parsed).toEqual({ kind: "last", exercise: "Squat" });
   });
+
+  it("strips filler words and fuzzy matches typos against exercise library", async () => {
+    delete process.env["GEMINI_API_KEY"];
+    const { db } = createMockDb();
+
+    const bugRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "did 1 set if incline chest press 10 reps 15kg",
+      db,
+    });
+    expect(bugRes.parsed).toEqual({
+      kind: "workout",
+      exercise: "Incline bench press",
+      sets: 1,
+      reps: 10,
+      weight: 15,
+      unit: "kg",
+    });
+
+    const typoCases: Array<[string, string]> = [
+      ["benchh 3x8 50kg", "Bench press"],
+      ["sqaut 3x8 60kg", "Squat"],
+      ["lat pull down 3x10 45kg", "Lat pulldown"],
+      ["zercher carry 3x30", "Zercher carry"],
+    ];
+
+    for (const [text, expectedExercise] of typoCases) {
+      const res = await processSpotterTurn({
+        senderHash: DEMO_SENDER_HASH,
+        text,
+        db,
+      });
+      expect(res.parsed.kind).toBe("workout");
+      if (res.parsed.kind === "workout") {
+        expect(res.parsed.exercise).toBe(expectedExercise);
+      }
+    }
+  });
 });

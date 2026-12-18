@@ -113,8 +113,115 @@ const EXERCISE_BY_LOWER = new Map<string, string>(
   ALL_EXERCISES.map((name) => [name.toLowerCase(), name]),
 );
 
+const LEADING_FILLER_RE = /^(?:if|of|off|the|a|an|my|some|at|for|with|on|did|done|do)\s+/i;
+
+function stripLeadingFillers(raw: string): string {
+  let cleaned = raw.trim().replace(/\s+/g, " ");
+  while (LEADING_FILLER_RE.test(cleaned)) {
+    cleaned = cleaned.replace(LEADING_FILLER_RE, "").trim();
+  }
+  return cleaned;
+}
+
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0] ?? 0;
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j] ?? 0;
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min((dp[j] ?? 0) + 1, (dp[j - 1] ?? 0) + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n] ?? 0;
+}
+
+function normalizeTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/\bchest\s+press\b/g, "bench press")
+    .replace(/\bpull\s+down\b/g, "pulldown")
+    .replace(/\bdb\b/g, "dumbbell")
+    .replace(/-/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function wordDistance(a: string, b: string): number | null {
+  if (a === b) return 0;
+  const maxDist = Math.max(a.length, b.length) >= 5 ? 2 : 1;
+  const dist = editDistance(a, b);
+  return dist <= maxDist ? dist : null;
+}
+
+function fuzzyMatchExercise(cleaned: string): string | null {
+  const queryTokens = normalizeTokens(cleaned);
+  if (queryTokens.length === 0) return null;
+
+  if (queryTokens.length === 1) {
+    const q = queryTokens[0] ?? "";
+    let bestAlias: string | null = null;
+    let bestDist = Infinity;
+    for (const [aliasKey, target] of Object.entries(EXERCISE_ALIASES)) {
+      if (aliasKey.includes(" ")) continue;
+      const d = wordDistance(q, aliasKey);
+      if (d !== null && d < bestDist) {
+        bestDist = d;
+        bestAlias = target;
+      }
+    }
+    if (bestAlias) return bestAlias;
+  }
+
+  let bestName: string | null = null;
+  let bestScore = 0;
+
+  for (const candidate of ALL_EXERCISES) {
+    const candTokens = normalizeTokens(candidate);
+    let matched = 0;
+    let totalDist = 0;
+    const used = new Set<number>();
+
+    for (const q of queryTokens) {
+      let bestIdx = -1;
+      let bestD = Infinity;
+      for (let idx = 0; idx < candTokens.length; idx++) {
+        if (used.has(idx)) continue;
+        const c = candTokens[idx] ?? "";
+        const d = wordDistance(q, c);
+        if (d !== null && d < bestD) {
+          bestD = d;
+          bestIdx = idx;
+        }
+      }
+      if (bestIdx !== -1) {
+        used.add(bestIdx);
+        matched++;
+        totalDist += bestD;
+      }
+    }
+
+    if (matched === 0) continue;
+    const denom = Math.max(queryTokens.length, candTokens.length);
+    const coverage = matched / denom;
+    if (coverage < 0.65) continue;
+
+    const score = coverage - totalDist * 0.02;
+    if (score > bestScore) {
+      bestScore = score;
+      bestName = candidate;
+    }
+  }
+
+  return bestName;
+}
+
 export function normalizeExerciseName(raw: string): string {
-  const cleaned = raw.trim().replace(/\s+/g, " ");
+  const cleaned = stripLeadingFillers(raw);
   if (!cleaned) return "";
 
   const lower = cleaned.toLowerCase();
@@ -135,6 +242,9 @@ export function normalizeExerciseName(raw: string): string {
     const matchS = EXERCISE_ALIASES[noS] ?? EXERCISE_BY_LOWER.get(noS);
     if (matchS) return matchS;
   }
+
+  const fuzzy = fuzzyMatchExercise(cleaned);
+  if (fuzzy) return fuzzy;
 
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }

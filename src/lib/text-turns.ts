@@ -2,7 +2,7 @@ import { createHmac, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifyIntentWithGemini } from "./ai-intent";
 import { STARTER_PLANS } from "./plans";
-import { parseSpotterText, type ParsedMessage } from "./text-parser";
+import { HELP_SHORT, parseSpotterText, type ParsedMessage } from "./text-parser";
 import {
   buildLastReply,
   buildProteinReply,
@@ -178,6 +178,13 @@ function shouldPreferAiFirst(text: string): boolean {
   return words.length > 6 || NATURAL_TEXT_WORDS_RE.test(text);
 }
 
+const QUESTION_WORDS_RE = /\b(how|what|why|should|can|is|does)\b/i;
+
+function isQuestionText(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.endsWith("?") || QUESTION_WORDS_RE.test(trimmed);
+}
+
 export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
   let parsed: ParsedMessage;
   let finalReply: string;
@@ -189,6 +196,9 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
     if (mapped) {
       parsed = mapped.parsed;
       finalReply = mapped.reply;
+    } else if (isQuestionText(input.text)) {
+      parsed = { kind: "unknown" };
+      finalReply = HELP_SHORT;
     } else {
       const ruleResult = parseSpotterText(input.text);
       parsed = ruleResult.parsed;
@@ -205,6 +215,9 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       if (mapped) {
         parsed = mapped.parsed;
         finalReply = mapped.reply;
+      } else if (isQuestionText(input.text)) {
+        parsed = { kind: "unknown" };
+        finalReply = HELP_SHORT;
       }
     }
   }

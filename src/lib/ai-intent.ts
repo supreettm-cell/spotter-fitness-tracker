@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash"] as const;
 const GEMINI_TIMEOUT_MS = 8_000;
 const MAX_INPUT_CHARS = 500;
 

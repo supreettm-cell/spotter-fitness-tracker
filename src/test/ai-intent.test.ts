@@ -216,7 +216,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
     }
   });
 
-  it("model 404 falls back to gemini-2.5-flash", async () => {
+  it("model 404 falls back to gemini-3.5-flash-lite", async () => {
     process.env["GEMINI_MODEL"] = "gemini-nonexistent";
     const fetchMock = vi
       .fn()
@@ -243,7 +243,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(result).toEqual({ intent: "plan", goal: "full body" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-nonexistent");
-    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-2.5-flash");
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-3.5-flash-lite");
     const headers = (fetchMock.mock.calls[0]?.[1] as RequestInit)?.headers as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("test-gemini-key");
     delete process.env["GEMINI_MODEL"];
@@ -298,5 +298,24 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(body.ai.configured).toBe(true);
     expect(typeof body.ai.model).toBe("string");
     expect(JSON.stringify(body)).not.toContain("super-secret-gemini-key-123");
+  });
+
+  it("questions do not log as food when AI returns unknown", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ intent: "unknown" }) }] } }],
+      }),
+    });
+    const { db } = createMockDb();
+
+    const res = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "how much protein in 2 eggs?",
+      db,
+    });
+
+    expect(res.parsed).toEqual({ kind: "unknown" });
+    expect(res.reply).toContain("squat 3x8 50kg");
   });
 });

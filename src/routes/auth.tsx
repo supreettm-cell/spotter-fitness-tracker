@@ -66,11 +66,29 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signup" && guestUser?.is_anonymous) {
-        const { error } = await supabase.auth.updateUser(
-          { ...parsed.data },
+        const { error: emailErr } = await supabase.auth.updateUser(
+          { email: parsed.data.email },
           { emailRedirectTo: window.location.origin + "/log" },
         );
-        if (error) throw error;
+        if (emailErr) throw emailErr;
+
+        const { error: pwErr } = await supabase.auth.updateUser({
+          password: parsed.data.password,
+        });
+        if (pwErr) {
+          if (/reauth|current password/i.test(pwErr.message)) {
+            const _guestId = guestUser.id;
+            void _guestId;
+            await supabase.auth.signOut();
+            const { error: signUpErr } = await supabase.auth.signUp({
+              ...parsed.data,
+              options: { emailRedirectTo: window.location.origin + "/log" },
+            });
+            if (signUpErr) throw signUpErr;
+          } else {
+            throw pwErr;
+          }
+        }
         toast.success("Account created");
         await navigate({ to: "/log", replace: true });
       } else if (mode === "signup") {

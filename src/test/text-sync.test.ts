@@ -361,4 +361,44 @@ describe("text-sync", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("cloud insert payload for synced workout has only valid workouts table columns", async () => {
+    const { addWorkoutRows } = await import("@/lib/tracker-store");
+    let insertedPayload: unknown = null;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof init?.body === "string") {
+        insertedPayload = JSON.parse(init.body);
+      }
+      return new Response(JSON.stringify([]), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      await addWorkoutRows("cloud", [
+        {
+          exercise_name: "Squat",
+          sets: 1,
+          reps: 8,
+          weight_kg: 50,
+          created_at: "2026-12-18T00:00:00Z",
+        },
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    expect(Array.isArray(insertedPayload)).toBe(true);
+    const firstRow = (insertedPayload as Array<Record<string, unknown>>)[0];
+    expect(firstRow).toBeDefined();
+    expect(Object.keys(firstRow ?? {}).sort()).toEqual([
+      "created_at",
+      "exercise_name",
+      "reps",
+      "sets",
+      "weight_kg",
+    ]);
+  });
 });

@@ -116,7 +116,6 @@ async function runSyncTextedItems(
           sets: 1,
           reps,
           weight_kg: Math.max(0, weightKg),
-          notes: "",
           created_at: item.created_at,
         }));
         await addWorkoutRows(mode, rows, item.created_at);

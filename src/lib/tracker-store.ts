@@ -126,7 +126,12 @@ export async function addMeal(mode: StorageMode, input: MealInput, createdAt?: s
     return;
   }
 
-  const row = effectiveCreatedAt ? { ...input, created_at: effectiveCreatedAt } : input;
+  const row = {
+    meal_name: input.meal_name,
+    protein_grams: input.protein_grams,
+    ...(input.calories !== undefined ? { calories: input.calories } : {}),
+    ...(effectiveCreatedAt ? { created_at: effectiveCreatedAt } : {}),
+  };
   const { error } = await supabase.from("meals").insert(row);
   if (error) throw error;
 }
@@ -207,7 +212,14 @@ export async function addWorkoutRows(
     writeRows(WORKOUTS_KEY, [...created, ...readRows<Workout>(WORKOUTS_KEY)]);
     return;
   }
-  const { error } = await supabase.from("workouts").insert(normalizedRows);
+  const cloudRows = normalizedRows.map((row) => ({
+    exercise_name: row.exercise_name,
+    sets: row.sets,
+    reps: row.reps,
+    weight_kg: row.weight_kg,
+    ...(row.created_at ? { created_at: row.created_at } : {}),
+  }));
+  const { error } = await supabase.from("workouts").insert(cloudRows);
   if (error) throw error;
 }
 

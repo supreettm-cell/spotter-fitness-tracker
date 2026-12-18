@@ -188,8 +188,9 @@ describe("Spotter Linq texting", () => {
       kind: "food",
       items: [{ name: "eggs", quantity: 2 }],
       protein_grams: 12,
+      calories: 140,
     });
-    expect(r3.reply).toBe("Logged food: 2 eggs (12g protein, 0 kcal).");
+    expect(r3.reply).toBe("Logged food: 2 eggs (12g protein, 140 kcal).");
 
     const r4 = parseSpotterText("200g tofu");
     expect(r4.parsed).toEqual({
@@ -199,6 +200,27 @@ describe("Spotter Linq texting", () => {
     expect(r4.reply).toBe(
       "Logged food: 200g tofu (0g protein, 0 kcal). Add macros like 30p 400kcal next time.",
     );
+
+    const r5 = parseSpotterText("biryani 30p 700 cal");
+    expect(r5.parsed).toEqual({
+      kind: "food",
+      items: [{ name: "biryani", quantity: 1 }],
+      protein_grams: 30,
+      calories: 700,
+    });
+    expect(r5.reply).toBe("Logged food: biryani (30g protein, 700 kcal).");
+
+    const r6 = parseSpotterText("pizza 20p 800kcal");
+    expect(r6.parsed).toEqual({
+      kind: "food",
+      items: [{ name: "pizza", quantity: 1 }],
+      protein_grams: 20,
+      calories: 800,
+    });
+    expect(r6.reply).toBe("Logged food: pizza (20g protein, 800 kcal).");
+
+    const r7 = parseSpotterText("squat 3x8 50kg");
+    expect(r7.parsed.kind).toBe("workout");
   });
 
   it("skips duplicate webhook_id with 200", async () => {

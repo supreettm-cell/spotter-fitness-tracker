@@ -74,7 +74,10 @@ function extractFoodMacros(text: string): {
   return { cleanedText, protein_grams, calories };
 }
 
-function parseFoodItems(text: string): Array<{ name: string; quantity: number; unit?: string }> {
+function parseFoodItems(
+  text: string,
+  allowAnyName = false,
+): Array<{ name: string; quantity: number; unit?: string }> {
   const parts = text
     .split(/\s*(?:,|&|\band\b|\+)\s*/i)
     .map((p) => p.trim())
@@ -94,7 +97,7 @@ function parseFoodItems(text: string): Array<{ name: string; quantity: number; u
         continue;
       }
     }
-    if (FOOD_WORDS_RE.test(part) || parts.length > 1) {
+    if (allowAnyName || FOOD_WORDS_RE.test(part) || parts.length > 1) {
       items.push({ name: part, quantity: 1 });
     }
   }
@@ -142,27 +145,8 @@ export function parseSpotterText(rawText: string): ParseResult {
     cleanedText.length > 0 &&
     (FOOD_WORDS_RE.test(cleanedText) || /^\d+\s+[a-zA-Z]/.test(cleanedText) || hasExplicitMacros);
   if (hasFoodSignal) {
-    const items = parseFoodItems(cleanedText);
+    const items = parseFoodItems(cleanedText, hasExplicitMacros);
     if (items.length > 0) {
-      if (hasExplicitMacros) {
-        const totalProtein = protein_grams ?? 0;
-        const totalCalories = calories ?? 0;
-        return {
-          parsed: {
-            kind: "food",
-            items,
-            ...(protein_grams !== undefined ? { protein_grams } : {}),
-            ...(calories !== undefined ? { calories } : {}),
-          },
-          reply: `Logged food: ${cleanedText} (${totalProtein}g protein, ${totalCalories} kcal).`,
-        };
-      }
-
-      const summary = items
-        .map((item) =>
-          item.unit ? `${item.quantity}${item.unit} ${item.name}` : `${item.quantity} ${item.name}`,
-        )
-        .join(", ");
       const totals = items.reduce(
         (acc, item) => {
           const base = lookupFoodNutrition(item.name);
@@ -172,6 +156,26 @@ export function parseSpotterText(rawText: string): ParseResult {
         },
         { protein: 0, calories: 0 },
       );
+
+      if (hasExplicitMacros) {
+        const finalProtein = protein_grams ?? totals.protein;
+        const finalCalories = calories ?? totals.calories;
+        return {
+          parsed: {
+            kind: "food",
+            items,
+            protein_grams: finalProtein,
+            calories: finalCalories,
+          },
+          reply: `Logged food: ${cleanedText} (${finalProtein}g protein, ${finalCalories} kcal).`,
+        };
+      }
+
+      const summary = items
+        .map((item) =>
+          item.unit ? `${item.quantity}${item.unit} ${item.name}` : `${item.quantity} ${item.name}`,
+        )
+        .join(", ");
       const hint =
         totals.protein === 0 && totals.calories === 0
           ? " Add macros like 30p 400kcal next time."

@@ -172,4 +172,55 @@ describe("stress-test fixes", () => {
     expect(neg.parsed.kind).toBe("unknown");
     expect(neg.reply).toBe(SANITY_LIMIT_REPLY);
   });
+
+  it("handles ml/l units, food cap, aliases, STOP, GOAL, parser gaps, and steps", () => {
+    const milk = parseSpotterText("200 ml milk");
+    expect(milk.reply).toContain("7g protein, 120 kcal");
+
+    const huge = parseSpotterText("2000g chicken breast");
+    expect(huge.parsed.kind).toBe("unknown");
+    expect(huge.reply).toContain("That looks off");
+
+    expect(parseSpotterText("pullups 3x8").parsed).toMatchObject({ exercise: "Pull-up" });
+    expect(parseSpotterText("db curl 3x10 12kg").parsed).toMatchObject({ exercise: "Dumbbell curl" });
+
+    const dips = parseSpotterText("dips 3x10 bodyweight");
+    expect(dips.parsed).toMatchObject({ exercise: "Dips", weight: 0 });
+    expect(dips.reply).toContain("@ BW");
+
+    expect(parseSpotterText("STOP").reply).toBe(
+      "You're unsubscribed from Spotter. Text START to come back.",
+    );
+    expect(parseSpotterText("GOAL 150").reply).toBe("Daily protein goal set to 150g.");
+
+    expect(parseSpotterText("squat 50kg 3x8").parsed).toMatchObject({
+      kind: "workout",
+      exercise: "Squat",
+      sets: 3,
+      reps: 8,
+      weight: 50,
+    });
+    expect(parseSpotterText("squat 3*8 50kg").parsed).toMatchObject({
+      kind: "workout",
+      exercise: "Squat",
+      sets: 3,
+      reps: 8,
+    });
+    expect(parseSpotterText("bicep curls 3 sets of 12 10kg").parsed).toMatchObject({
+      kind: "workout",
+      exercise: "Bicep curl",
+      sets: 3,
+      reps: 12,
+      weight: 10,
+    });
+    expect(parseSpotterText("squat 3x8 60kg, bench 3x8 40kg").parsed.kind).toBe("multi_workout");
+
+    expect(parseSpotterText("did legs today").reply).toBe(
+      "Nice! Text your sets like squat 3x8 60kg so I can track them.",
+    );
+    expect(parseSpotterText("leg day done").reply).toBe(
+      "Nice! Text your sets like squat 3x8 60kg so I can track them.",
+    );
+    expect(parseSpotterText("walked 10000 steps").reply).toBe("Logged 10000 steps.");
+  });
 });

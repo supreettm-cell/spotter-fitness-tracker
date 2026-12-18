@@ -107,6 +107,18 @@ const EXERCISE_ALIASES: Record<string, string> = {
   pushups: "Push-up",
   "push-up": "Push-up",
   "push-ups": "Push-up",
+  pullup: "Pull-up",
+  pullups: "Pull-up",
+  "pull-up": "Pull-up",
+  "pull-ups": "Pull-up",
+  chinup: "Chin-up",
+  chinups: "Chin-up",
+  "chin-up": "Chin-up",
+  "chin-ups": "Chin-up",
+  "db curl": "Dumbbell curl",
+  "db curls": "Dumbbell curl",
+  dips: "Dips",
+  sqaut: "Squat",
 };
 
 const EXERCISE_BY_LOWER = new Map<string, string>(
@@ -153,9 +165,8 @@ function normalizeTokens(text: string): string[] {
 
 function wordDistance(a: string, b: string): number | null {
   if (a === b) return 0;
-  const maxDist = Math.max(a.length, b.length) >= 5 ? 2 : 1;
   const dist = editDistance(a, b);
-  return dist <= maxDist ? dist : null;
+  return dist <= 1 ? dist : null;
 }
 
 function fuzzyMatchExercise(cleaned: string): string | null {
@@ -182,6 +193,9 @@ function fuzzyMatchExercise(cleaned: string): string | null {
 
   for (const candidate of ALL_EXERCISES) {
     const candTokens = normalizeTokens(candidate);
+    if (candTokens.length === 0) continue;
+    const firstDist = wordDistance(queryTokens[0] ?? "", candTokens[0] ?? "");
+    if (firstDist === null) continue;
     let matched = 0;
     let totalDist = 0;
     const used = new Set<number>();

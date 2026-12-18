@@ -1,5 +1,5 @@
 import { normalizeExerciseName } from "@/lib/exercises";
-import { computeFoodTotals } from "@/lib/nutrition";
+import { computeFoodTotals, MAX_FOOD_CALORIES, MAX_FOOD_PROTEIN } from "@/lib/nutrition";
 
 export type ParsedMessage =
   | { kind: "start" }
@@ -33,6 +33,11 @@ export type ParsedMessage =
   | { kind: "plan"; goal: string }
   | { kind: "undo" }
   | { kind: "delete_last"; exercise: string }
+  | { kind: "stop" }
+  | { kind: "goal"; grams: number }
+  | { kind: "get_goal" }
+  | { kind: "steps"; steps: number }
+  | { kind: "multi_workout"; workouts: Array<Extract<ParsedMessage, { kind: "workout" }>> }
   | { kind: "unknown" };
 
 export interface ParseResult {
@@ -50,7 +55,10 @@ const HELP_EXAMPLES =
   'Try a workout like "squat 3x8 50kg" or food like "2 eggs and dal".';
 
 const WORKOUT_RE =
-  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×]\s*(\d+)(?:\s*(?:@|at)?\s*(-?\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?)?$/i;
+  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×*]\s*(\d+)(?:\s*(?:@|at)?\s*(?:(bodyweight|bw)|(-?\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)?))?$/i;
+
+const WEIGHT_BEFORE_SETS_RE =
+  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)\s+(\d+)\s*[xX×*]\s*(\d+)$/i;
 
 const SINGLE_SET_WEIGHT_X_REPS_RE =
   /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s*[xX×]\s*(\d+)$/i;
@@ -146,7 +154,7 @@ const NATURAL_WORKOUT_SETS_EX_REPS_RE = new RegExp(
   "i",
 );
 const NATURAL_WORKOUT_EX_SETS_REPS_RE = new RegExp(
-  `^([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)\\s+(\\d+)\\s+sets?[,\\s]+(\\d+)\\s+reps?(?:[,\\s]+(?:@|at)?\\s*(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}?)?$`,
+  `^([a-zA-Z][a-zA-Z0-9\\s-]{1,40}?)\\s+(\\d+)\\s+sets?(?:\\s+of)?[,\\s]+(\\d+)(?:\\s+reps?)?(?:[,\\s]+(?:@|at|with)?\\s*(\\d+(?:\\.\\d+)?)\\s*${WEIGHT_UNIT_PAT}?)?$`,
   "i",
 );
 const NATURAL_WORKOUT_SETS_REPS_EX_RE = new RegExp(
@@ -360,19 +368,92 @@ export function parseSpotterText(rawText: string): ParseResult {
     return naturalWorkout;
   }
 
+  if (/^(?:stop|stopall|unsubscribe|cancel|end|quit)$/i.test(text)) {
+    return {
+      parsed: { kind: "stop" },
+      reply: "You're unsubscribed from Spotter. Text START to come back.",
+    };
+  }
+
+  const goalMatch = text.match(/^(?:goal|set\s+protein\s+goal)\s+(\d+)$/i);
+  if (goalMatch) {
+    const grams = Number.parseInt(goalMatch[1] ?? "", 10);
+    if (grams > 0 && grams <= 500) {
+      return {
+        parsed: { kind: "goal", grams },
+        reply: `Daily protein goal set to ${grams}g.`,
+      };
+    }
+  }
+
+  if (/^(?:what'?s\s+my\s+protein\s+goal|my\s+protein\s+goal)$/i.test(text)) {
+    return { parsed: { kind: "get_goal" }, reply: "" };
+  }
+
+  if (/^(?:did\s+(?:legs|push|pull|chest|back|arms|shoulders)\s+today|(?:leg|push|pull|chest|back|arms|shoulders)\s+day\s+done)$/i.test(text)) {
+    return {
+      parsed: { kind: "unknown" },
+      reply: "Nice! Text your sets like squat 3x8 60kg so I can track them.",
+    };
+  }
+
+  const stepsMatch = text.match(/^(?:walked\s+)?(\d+)\s+steps?$/i);
+  if (stepsMatch) {
+    const steps = Number.parseInt(stepsMatch[1] ?? "", 10);
+    if (steps > 0) {
+      return {
+        parsed: { kind: "steps", steps },
+        reply: `Logged ${steps} steps.`,
+      };
+    }
+  }
+
+  if (/(?:,|\band\b)/i.test(text) && /\d+\s*[xX×*]\s*\d+/.test(text)) {
+    const segments = text.split(/\s*(?:,|\band\b)\s*/i).map((s) => s.trim()).filter(Boolean);
+    if (segments.length >= 2) {
+      const subResults = segments.map((seg) => parseSpotterText(seg));
+      if (subResults.every((r) => r.parsed.kind === "workout")) {
+        const workouts = subResults.map(
+          (r) => r.parsed as Extract<ParsedMessage, { kind: "workout" }>,
+        );
+        return {
+          parsed: { kind: "multi_workout", workouts },
+          reply: subResults.map((r) => r.reply).join(" "),
+        };
+      }
+    }
+  }
+
+  const weightBeforeMatch = text.match(WEIGHT_BEFORE_SETS_RE);
+  if (weightBeforeMatch) {
+    const exercise = normalizeExerciseName(weightBeforeMatch[1] ?? "");
+    const weight = Number.parseFloat(weightBeforeMatch[2] ?? "");
+    const unit = normalizeUnit(weightBeforeMatch[3]) ?? "kg";
+    const sets = Number.parseInt(weightBeforeMatch[4] ?? "", 10);
+    const reps = Number.parseInt(weightBeforeMatch[5] ?? "", 10);
+    if (!isWorkoutWithinLimits(sets, reps, weight, unit)) {
+      return { parsed: { kind: "unknown" }, reply: SANITY_LIMIT_REPLY };
+    }
+    return {
+      parsed: { kind: "workout", exercise, sets, reps, weight, unit },
+      reply: `Logged ${exercise}: ${sets}x${reps} @ ${weight}${unit}.`,
+    };
+  }
+
   const workoutMatch = text.match(WORKOUT_RE);
   if (workoutMatch) {
     const exercise = normalizeExerciseName(workoutMatch[1] ?? "");
     const sets = Number.parseInt(workoutMatch[2] ?? "", 10);
     const reps = Number.parseInt(workoutMatch[3] ?? "", 10);
-    const weight = workoutMatch[4] ? Number.parseFloat(workoutMatch[4]) : null;
-    const unit = normalizeUnit(workoutMatch[5]) ?? (weight !== null ? "kg" : null);
+    const isBw = Boolean(workoutMatch[4]);
+    const weight = isBw ? 0 : workoutMatch[5] ? Number.parseFloat(workoutMatch[5]) : null;
+    const unit = isBw ? "kg" : normalizeUnit(workoutMatch[6]) ?? (weight !== null ? "kg" : null);
 
     if (sets >= 0 && reps >= 0 && !(weight === null && sets >= 20)) {
       if (!isWorkoutWithinLimits(sets, reps, weight, unit)) {
         return { parsed: { kind: "unknown" }, reply: SANITY_LIMIT_REPLY };
       }
-      const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
+      const weightText = isBw ? " @ BW" : weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
       return {
         parsed: { kind: "workout", exercise, sets, reps, weight, unit },
         reply: `Logged ${exercise}: ${sets}x${reps}${weightText}.`,
@@ -423,6 +504,10 @@ export function parseSpotterText(rawText: string): ParseResult {
     if (items.length > 0) {
       const rawTotals = computeFoodTotals(items);
       const totals = { protein: rawTotals.protein_grams, calories: rawTotals.calories };
+
+      if (totals.protein > MAX_FOOD_PROTEIN || totals.calories > MAX_FOOD_CALORIES) {
+        return { parsed: { kind: "unknown" }, reply: "That looks off. Try like 2 eggs 12p." };
+      }
 
       if (hasExplicitMacros) {
         const finalProtein = protein_grams ?? totals.protein;

@@ -40,13 +40,30 @@ export function lookupFoodNutrition(name: string): { protein_grams: number; calo
   return { protein_grams: 0, calories: 0 };
 }
 
+export const MAX_FOOD_PROTEIN = 150;
+export const MAX_FOOD_CALORIES = 3000;
+
 export function computeFoodItemNutrition(item: {
   name: string;
   quantity: number;
   unit?: string;
 }): { protein_grams: number; calories: number } {
   const qty = Math.max(0, item.quantity || 1);
-  const scale = item.unit === "g" ? qty / 100 : qty;
+  const unit = item.unit?.toLowerCase();
+  let scale = qty;
+  if (unit === "g" || unit === "ml") {
+    scale = qty / 100;
+  } else if (unit === "kg" || unit === "l") {
+    scale = qty * 10;
+  }
+
+  if ((unit === "ml" || unit === "l") && /\bmilk\b/i.test(item.name)) {
+    return {
+      protein_grams: Math.round(3.3 * scale),
+      calories: Math.round(60 * scale),
+    };
+  }
+
   const base = lookupFoodNutrition(item.name);
   return {
     protein_grams: Math.round(base.protein_grams * scale),

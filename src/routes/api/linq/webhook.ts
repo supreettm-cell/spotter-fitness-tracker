@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { verifyStandardWebhookSignature } from "@/lib/linq-webhook";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { parseSpotterText } from "@/lib/text-parser";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
 import { HELP_SHORT } from "@/lib/text-parser";
@@ -196,6 +197,9 @@ export async function handleLinqWebhookPost(
       .maybeSingle();
 
     const senderHash = hashSender(phone);
+    if (await checkRateLimit(db, `webhook:${senderHash}`, 30)) {
+      return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
+    }
     let reply: string;
     let parsed: ReturnType<typeof parseSpotterText>["parsed"];
 

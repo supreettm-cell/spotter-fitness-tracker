@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
 import { logTextDbError } from "@/lib/text-turns";
 
@@ -47,6 +48,13 @@ export async function handleTextSyncGet(
   }
 
   const client = db ?? getTextSupabaseClient();
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "unknown";
+  if (await checkRateLimit(client, `sync:${ip}`, 20)) {
+    return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
+  }
   const { data: user, error: userErr } = await client
     .from("text_users")
     .select("phone_hash")

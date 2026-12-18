@@ -205,7 +205,8 @@ function isQuestionText(text: string): boolean {
   return (
     trimmed.endsWith("?") ||
     QUESTION_WORDS_RE.test(trimmed) ||
-    /\b(what's next|whats next|next workout)\b/i.test(trimmed)
+    /\b(what's next|whats next|next workout)\b/i.test(trimmed) ||
+    /^(?:i'm|im|give me|tell me|can you|set)\b/i.test(trimmed)
   );
 }
 
@@ -371,6 +372,23 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   }
 
   const isDemoSender = input.senderHash.startsWith("u_demo");
+
+  if (parsed.kind === "stop") {
+    if (!isDemoSender) {
+      await input.db
+        .from("text_users")
+        .update({ opted_out: true })
+        .eq("phone_hash", input.senderHash);
+    }
+    finalReply = "You're unsubscribed from Spotter. Text START to come back.";
+  }
+
+  if (parsed.kind === "get_goal") {
+    const turns = await fetchSenderTurns(input.db, input.senderHash);
+    const goalTurn = turns.find((t) => t.parsed && (t.parsed as { kind?: string }).kind === "goal");
+    const grams = goalTurn ? Number((goalTurn.parsed as { grams?: number }).grams ?? 120) : 120;
+    finalReply = `Your daily protein goal is ${grams}g.`;
+  }
 
   if (parsed.kind === "start" || parsed.kind === "link") {
     if (isDemoSender) {

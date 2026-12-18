@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { HELP_SHORT, parseSpotterText } from "@/lib/text-parser";
 import { hashDemoSender, processSpotterTurn, withTurnDeadline } from "@/lib/text-turns";
 
@@ -52,6 +53,9 @@ export async function handleBrainPost(
   }
 
   const client = db ?? getTextSupabaseClient();
+  if (await checkRateLimit(client, `brain:${getClientIp(request)}`, 20)) {
+    return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
+  }
   const result = await withTurnDeadline(
     processSpotterTurn({
       senderHash: hashDemoSender(typeof demoId === "string" ? demoId : undefined),

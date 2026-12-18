@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { ChevronLeft, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { CenteredSpinner, Spinner } from "@/components/spinner";
 import { useTrackerSession } from "@/components/tracker-session";
 import { sanitizeWholeNumber } from "@/lib/number-input";
+import { EXERCISES_BY_MUSCLE, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/exercises";
 import { nextDayIndex, STARTER_PLANS, type PlanDay, type PlanExercise, type PlanInput } from "@/lib/plans";
 import { activatePlan, getActivePlan, listAllWorkouts, updatePlan } from "@/lib/tracker-store";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ function PlanPage() {
   const scope = user?.id ?? "device";
   const planKey = ["user_plans", "active", mode, scope] as const;
   const [choosing, setChoosing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<PlanInput | null>(null);
 
   const plan = useQuery({ queryKey: planKey, enabled: ready, queryFn: () => getActivePlan(mode) });
@@ -59,6 +61,8 @@ function PlanPage() {
     mutationFn: (input: PlanInput) => activatePlan(mode, input),
     onSuccess: () => {
       setChoosing(false);
+      setCreating(false);
+      setDraft(null);
       toast.success("Plan saved 💪");
       void qc.invalidateQueries({ queryKey: ["user_plans"] });
     },
@@ -86,6 +90,186 @@ function PlanPage() {
 
   const active = plan.data ?? null;
 
+  if (draft) {
+    const setDay = (index: number, day: PlanDay) =>
+      setDraft({ ...draft, days: draft.days.map((d, i) => (i === index ? day : d)) });
+
+    const moveDay = (index: number, dir: -1 | 1) => {
+      const target = index + dir;
+      if (target < 0 || target >= draft.days.length) return;
+      const nextDays = [...draft.days];
+      [nextDays[index], nextDays[target]] = [nextDays[target], nextDays[index]];
+      setDraft({ ...draft, days: nextDays });
+    };
+
+    const removeDay = (index: number) => {
+      if (draft.days.length <= 1) {
+        toast.error("A plan needs at least one day");
+        return;
+      }
+      setDraft({ ...draft, days: draft.days.filter((_, i) => i !== index) });
+    };
+
+    const addDay = () => {
+      setDraft({
+        ...draft,
+        days: [...draft.days, { name: `Day ${draft.days.length + 1}`, exercises: [] }],
+      });
+    };
+
+    const moveExercise = (dayIdx: number, exIdx: number, dir: -1 | 1) => {
+      const day = draft.days[dayIdx];
+      const target = exIdx + dir;
+      if (target < 0 || target >= day.exercises.length) return;
+      const nextExercises = [...day.exercises];
+      [nextExercises[exIdx], nextExercises[target]] = [nextExercises[target], nextExercises[exIdx]];
+      setDay(dayIdx, { ...day, exercises: nextExercises });
+    };
+
+    const onSave = () => {
+      const name = draft.name.trim();
+      if (!name || name.length > 80) {
+        toast.error("Give your plan a name (up to 80 characters)");
+        return;
+      }
+      const cleanedDays = draft.days.map((d, idx) => ({
+        name: d.name.trim() || `Day ${idx + 1}`,
+        exercises: d.exercises,
+      }));
+      if (creating || !active) {
+        activate.mutate({ name, days: cleanedDays });
+      } else {
+        save.mutate({ id: active.id, plan: { name, days: cleanedDays } });
+      }
+    };
+
+    const isSaving = creating ? activate.isPending : save.isPending;
+
+    return (
+      <div className="space-y-6">
+        <h1 className="text-3xl font-bold">{creating ? "Create your own plan" : "Edit plan"}</h1>
+        <section className="space-y-2 rounded-3xl bg-card p-5">
+          <Label htmlFor="plan-name">Plan name</Label>
+          <Input
+            id="plan-name"
+            placeholder="e.g. Push Pull Legs"
+            value={draft.name}
+            maxLength={80}
+            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            className="h-12 rounded-xl"
+          />
+        </section>
+        {draft.days.map((day, index) => (
+          <section key={index} className="space-y-3 rounded-3xl bg-card p-5">
+            <div className="flex items-center gap-2">
+              <Input
+                aria-label={`Day ${index + 1} name`}
+                value={day.name}
+                maxLength={50}
+                onChange={(e) => setDay(index, { ...day, name: e.target.value })}
+                className="h-11 flex-1 rounded-xl font-bold"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Move ${day.name} up`}
+                disabled={index === 0}
+                onClick={() => moveDay(index, -1)}
+                className="size-11 shrink-0 text-muted-foreground"
+              >
+                <ArrowUp className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Move ${day.name} down`}
+                disabled={index === draft.days.length - 1}
+                onClick={() => moveDay(index, 1)}
+                className="size-11 shrink-0 text-muted-foreground"
+              >
+                <ArrowDown className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Delete ${day.name}`}
+                onClick={() => removeDay(index)}
+                className="size-11 shrink-0 text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+            <ul className="space-y-1.5">
+              {day.exercises.map((e, i) => (
+                <li key={`${e.name}-${i}`} className="flex items-center gap-1.5 rounded-xl bg-background/50 py-1.5 pl-3 pr-1 text-sm">
+                  <span className="min-w-0 flex-1 truncate font-semibold">{e.name}</span>
+                  <span className="shrink-0 font-semibold tabular-nums text-muted-foreground">
+                    {e.sets} x {e.reps}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Move ${e.name} up`}
+                    disabled={i === 0}
+                    onClick={() => moveExercise(index, i, -1)}
+                    className="size-9 shrink-0 text-muted-foreground"
+                  >
+                    <ArrowUp className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Move ${e.name} down`}
+                    disabled={i === day.exercises.length - 1}
+                    onClick={() => moveExercise(index, i, 1)}
+                    className="size-9 shrink-0 text-muted-foreground"
+                  >
+                    <ArrowDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Remove ${e.name} from ${day.name}`}
+                    onClick={() => setDay(index, { ...day, exercises: day.exercises.filter((_, j) => j !== i) })}
+                    className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <AddExercise dayName={day.name} onAdd={(exercise) => setDay(index, { ...day, exercises: [...day.exercises, exercise] })} />
+          </section>
+        ))}
+        <Button type="button" variant="outline" onClick={addDay} className="min-h-[44px] w-full rounded-xl font-semibold">
+          <Plus className="size-4" /> Add day
+        </Button>
+        <div className="sticky bottom-20 z-10 grid grid-cols-2 gap-3">
+          <Button onClick={onSave} disabled={isSaving} className="h-12 rounded-xl text-base font-bold shadow-glow">
+            {isSaving ? <Spinner className="size-5 text-primary-foreground" /> : "Save plan"}
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setDraft(null);
+              setCreating(false);
+            }}
+            disabled={isSaving}
+            className="h-12 rounded-xl text-base font-bold"
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (!active || choosing) {
     return (
       <div className="space-y-6">
@@ -99,9 +283,20 @@ function PlanPage() {
           )}
           <div className="min-w-0">
             <h1 className="text-3xl font-bold">Plan</h1>
-            <p className="text-muted-foreground">Pick a starter plan. You can edit it later.</p>
+            <p className="text-muted-foreground">Pick a starter plan or build your own.</p>
           </div>
         </div>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            setCreating(true);
+            setDraft({ name: "", days: [{ name: "Day 1", exercises: [] }] });
+          }}
+          className="h-12 w-full rounded-xl text-base font-bold"
+        >
+          <Plus className="size-5" /> Create your own plan
+        </Button>
         {STARTER_PLANS.map((starter) => (
           <section key={starter.name} className="space-y-4 rounded-3xl bg-card p-5">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
@@ -126,60 +321,6 @@ function PlanPage() {
             </Button>
           </section>
         ))}
-      </div>
-    );
-  }
-
-  if (draft) {
-    const setDay = (index: number, day: PlanDay) => setDraft({ ...draft, days: draft.days.map((d, i) => (i === index ? day : d)) });
-    const onSave = () => {
-      const name = draft.name.trim();
-      if (!name || name.length > 80) {
-        toast.error("Give your plan a name (up to 80 characters)");
-        return;
-      }
-      save.mutate({ id: active.id, plan: { name, days: draft.days } });
-    };
-    return (
-      <div className="space-y-6">
-        <h1 className="text-3xl font-bold">Edit plan</h1>
-        <section className="space-y-2 rounded-3xl bg-card p-5">
-          <Label htmlFor="plan-name">Plan name</Label>
-          <Input id="plan-name" value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="h-12 rounded-xl" />
-        </section>
-        {draft.days.map((day, index) => (
-          <section key={`${day.name}-${index}`} className="space-y-3 rounded-3xl bg-card p-5">
-            <h2 className="text-lg font-bold">{day.name}</h2>
-            <ul className="space-y-1.5">
-              {day.exercises.map((e, i) => (
-                <li key={`${e.name}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl bg-background/50 py-1 pl-3 pr-1 text-sm">
-                  <span className="truncate font-semibold">{e.name}</span>
-                  <span className="shrink-0 font-semibold tabular-nums text-muted-foreground">
-                    {e.sets} x {e.reps}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Remove ${e.name} from ${day.name}`}
-                    onClick={() => setDay(index, { ...day, exercises: day.exercises.filter((_, j) => j !== i) })}
-                    className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <AddExercise dayName={day.name} onAdd={(exercise) => setDay(index, { ...day, exercises: [...day.exercises, exercise] })} />
-          </section>
-        ))}
-        <div className="sticky bottom-20 z-10 grid grid-cols-2 gap-3">
-          <Button onClick={onSave} disabled={save.isPending} className="h-12 rounded-xl text-base font-bold shadow-glow">
-            {save.isPending ? <Spinner className="size-5 text-primary-foreground" /> : "Save plan"}
-          </Button>
-          <Button variant="secondary" onClick={() => setDraft(null)} disabled={save.isPending} className="h-12 rounded-xl text-base font-bold">
-            Cancel
-          </Button>
-        </div>
       </div>
     );
   }
@@ -234,9 +375,19 @@ function PlanPage() {
 }
 
 function AddExercise({ dayName, onAdd }: { dayName: string; onAdd: (exercise: PlanExercise) => void }) {
-  const [name, setName] = useState("");
+  const [muscle, setMuscle] = useState<MuscleGroup | "Custom">("Chest");
+  const [name, setName] = useState<string>(EXERCISES_BY_MUSCLE.Chest[0]);
   const [sets, setSets] = useState("3");
   const [reps, setReps] = useState("10");
+
+  function handleMuscleChange(next: MuscleGroup | "Custom") {
+    setMuscle(next);
+    if (next === "Custom") {
+      setName("");
+    } else {
+      setName(EXERCISES_BY_MUSCLE[next][0]);
+    }
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -252,17 +403,71 @@ function AddExercise({ dayName, onAdd }: { dayName: string; onAdd: (exercise: Pl
       return;
     }
     onAdd({ name: trimmed, sets: setCount, reps: repCount });
-    setName("");
+    if (muscle === "Custom") setName("");
   }
 
   return (
-    <form onSubmit={submit} className="grid grid-cols-[minmax(0,1fr)_3.25rem_3.25rem_auto] items-center gap-2 border-t border-border/60 pt-3">
-      <Input aria-label={`New exercise for ${dayName}`} placeholder="Add exercise" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} className="h-11 rounded-xl" />
-      <Input aria-label={`Sets for new exercise on ${dayName}`} type="text" inputMode="numeric" value={sets} onChange={(event) => setSets(sanitizeWholeNumber(event.target.value))} className="h-11 rounded-xl px-1 text-center" />
-      <Input aria-label={`Reps for new exercise on ${dayName}`} type="text" inputMode="numeric" value={reps} onChange={(event) => setReps(sanitizeWholeNumber(event.target.value))} className="h-11 rounded-xl px-1 text-center" />
-      <Button type="submit" size="icon" variant="secondary" aria-label={`Add exercise to ${dayName}`} className="size-11 shrink-0 rounded-xl">
-        <Plus className="size-5" />
-      </Button>
+    <form onSubmit={submit} className="space-y-2 border-t border-border/60 pt-3">
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {([...MUSCLE_GROUPS, "Custom"] as const).map((group) => (
+          <button
+            key={group}
+            type="button"
+            onClick={() => handleMuscleChange(group)}
+            className={
+              muscle === group
+                ? "min-h-[36px] shrink-0 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground"
+                : "min-h-[36px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-2.5 text-xs font-semibold text-muted-foreground"
+            }
+          >
+            {group}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_3.25rem_3.25rem_auto] items-center gap-2">
+        {muscle === "Custom" ? (
+          <Input
+            aria-label={`New exercise for ${dayName}`}
+            placeholder="Custom exercise"
+            value={name}
+            maxLength={60}
+            onChange={(event) => setName(event.target.value)}
+            className="h-11 rounded-xl"
+          />
+        ) : (
+          <select
+            aria-label={`Select exercise for ${dayName}`}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-medium text-foreground"
+          >
+            {EXERCISES_BY_MUSCLE[muscle].map((exName) => (
+              <option key={exName} value={exName}>
+                {exName}
+              </option>
+            ))}
+          </select>
+        )}
+        <Input
+          aria-label={`Sets for new exercise on ${dayName}`}
+          type="text"
+          inputMode="numeric"
+          value={sets}
+          onChange={(event) => setSets(sanitizeWholeNumber(event.target.value))}
+          className="h-11 rounded-xl px-1 text-center"
+        />
+        <Input
+          aria-label={`Reps for new exercise on ${dayName}`}
+          type="text"
+          inputMode="numeric"
+          value={reps}
+          onChange={(event) => setReps(sanitizeWholeNumber(event.target.value))}
+          className="h-11 rounded-xl px-1 text-center"
+        />
+        <Button type="submit" size="icon" variant="secondary" aria-label={`Add exercise to ${dayName}`} className="size-11 shrink-0 rounded-xl">
+          <Plus className="size-5" />
+        </Button>
+      </div>
     </form>
   );
 }

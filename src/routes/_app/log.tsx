@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Dumbbell, Minus, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
@@ -22,7 +22,14 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { sanitizeDecimal, sanitizeWholeNumber } from "@/lib/number-input";
+import { EXERCISES_BY_MUSCLE, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/exercises";
 import { addWorkoutRows, deleteWorkout, deleteWorkouts, getActivePlan, listAllWorkouts, type Workout } from "@/lib/tracker-store";
+import {
+  clearActiveWorkoutSession,
+  markExerciseDoneInSession,
+  saveActiveWorkoutSession,
+  useActiveWorkoutSession,
+} from "@/lib/workout-session";
 import {
   addDays,
   copySetsToDay,
@@ -68,6 +75,7 @@ function dayLabel(day: Date) {
 
 function LogPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { status, storageMode, user } = useTrackerSession();
   const ready = status === "ready" && storageMode !== null;
   const mode = storageMode ?? "local";
@@ -76,13 +84,43 @@ function LogPage() {
   const [screen, setScreen] = useState<Screen>({ kind: "day" });
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
   const { startTimer } = useRestTimer();
-  const { planDay } = Route.useSearch();
+  const { planDay: searchPlanDay } = Route.useSearch();
+  const activeSession = useActiveWorkoutSession(user?.id);
+  const planDay = searchPlanDay ?? activeSession?.dayIndex;
   const { data: plan } = useQuery({
     queryKey: ["user_plans", "active", mode, user?.id ?? "device"] as const,
     enabled: ready && planDay !== undefined,
     queryFn: () => getActivePlan(mode),
   });
   const planned = planDay !== undefined ? plan?.days[planDay] : undefined;
+
+  useEffect(() => {
+    if (!ready || planDay === undefined || !plan || !planned) return;
+    if (
+      activeSession &&
+      activeSession.planId === plan.id &&
+      activeSession.dayIndex === planDay
+    ) {
+      return;
+    }
+    saveActiveWorkoutSession(
+      {
+        planId: plan.id,
+        planName: plan.name,
+        dayIndex: planDay,
+        dayName: planned.name,
+        startedAt: new Date().toISOString(),
+        exercisesDone: [],
+      },
+      user?.id,
+    );
+  }, [ready, planDay, plan, planned, activeSession, user?.id]);
+
+  function endActiveSession(action: "finish" | "discard") {
+    clearActiveWorkoutSession(user?.id);
+    toast.success(action === "finish" ? "Workout finished!" : "Workout discarded");
+    void navigate({ to: "/log", search: {}, replace: true });
+  }
 
   function toggleExercise(name: string) {
     setExpandedExercises((prev) => ({
@@ -97,8 +135,11 @@ function LogPage() {
 
   const add = useMutation({
     mutationFn: (input: Parameters<typeof addWorkoutRows>[1]) => addWorkoutRows(mode, input),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       startTimer();
+      if (activeSession && variables.length > 0) {
+        markExerciseDoneInSession(variables[0].exercise_name, user?.id);
+      }
       void qc.invalidateQueries({ queryKey: ["workouts"] });
     },
     onError: (error) => toast.error(error.message),
@@ -125,27 +166,11 @@ function LogPage() {
   }
 
   if (screen.kind === "picker") {
-    const known = new Set<string>(SPLITS.flatMap((s) => [...s.exercises]));
-    const others = [...new Set(rows.map((r) => r.exercise_name))].filter((n) => !known.has(n));
-    const groups = [...SPLITS.map((s) => ({ name: s.name, exercises: [...s.exercises] })), ...(others.length ? [{ name: "Other", exercises: others }] : [])];
     return (
-      <div className="space-y-5">
-        <BackHeader title="Pick an exercise" onBack={() => setScreen({ kind: "day" })} />
-        {groups.map((g) => (
-          <section key={g.name} className="space-y-2">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-primary">{g.name}</h2>
-            <ul className="overflow-hidden rounded-2xl bg-card">
-              {g.exercises.map((name) => (
-                <li key={name} className="border-b border-border last:border-0">
-                  <button type="button" onClick={() => setScreen({ kind: "logger", exercise: name })} className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold">
-                    {name} <ChevronRight className="size-4 text-muted-foreground" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+      <ExercisePicker
+        onBack={() => setScreen({ kind: "day" })}
+        onSelect={(exercise) => setScreen({ kind: "logger", exercise })}
+      />
     );
   }
 
@@ -184,16 +209,30 @@ function LogPage() {
 
       {ready && planned && planned.exercises.length > 0 && (
         <section aria-label="Today's plan" className="space-y-3 rounded-3xl border border-primary/60 bg-card p-4">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wide text-primary">From your plan</p>
               <h2 className="truncate text-lg font-bold">{planned.name}</h2>
             </div>
-            <Button asChild variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground">
-              <Link to="/log" aria-label="Hide plan">
-                <X className="size-4" />
-              </Link>
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => endActiveSession("discard")}
+                className="min-h-[44px] px-2.5 text-xs text-muted-foreground hover:text-destructive"
+              >
+                Discard
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => endActiveSession("finish")}
+                className="min-h-[44px] rounded-xl px-3 text-xs font-bold"
+              >
+                Finish
+              </Button>
+            </div>
           </div>
           <ul className="space-y-1.5">
             {planned.exercises.map((e, i) => {
@@ -460,6 +499,127 @@ function ExerciseLogger(props: {
           </ol>
         )}
       </section>
+    </div>
+  );
+}
+
+
+function ExercisePicker({
+  onBack,
+  onSelect,
+}: {
+  onBack: () => void;
+  onSelect: (exercise: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [selectedMuscle, setSelectedMuscle] = useState<"All" | MuscleGroup>("All");
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customName, setCustomName] = useState("");
+
+  const query = search.trim().toLowerCase();
+  const visibleGroups = MUSCLE_GROUPS.filter(
+    (g) => selectedMuscle === "All" || g === selectedMuscle,
+  )
+    .map((group) => ({
+      group,
+      exercises: EXERCISES_BY_MUSCLE[group].filter((name) =>
+        name.toLowerCase().includes(query),
+      ),
+    }))
+    .filter((entry) => entry.exercises.length > 0);
+
+  function submitCustom(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = customName.trim();
+    if (!trimmed) return;
+    onSelect(trimmed);
+  }
+
+  return (
+    <div className="space-y-4">
+      <BackHeader title="Pick an exercise" onBack={onBack} />
+
+      <div className="space-y-3">
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search exercises..."
+          aria-label="Search exercises"
+          className="h-11 rounded-xl bg-card"
+        />
+
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {(["All", ...MUSCLE_GROUPS] as const).map((muscle) => {
+            const active = selectedMuscle === muscle;
+            return (
+              <button
+                key={muscle}
+                type="button"
+                onClick={() => setSelectedMuscle(muscle)}
+                className={
+                  active
+                    ? "min-h-[44px] shrink-0 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground"
+                    : "min-h-[44px] shrink-0 rounded-xl border border-border/80 bg-card px-3.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                }
+              >
+                {muscle}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {!customOpen ? (
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setCustomOpen(true)}
+          className="min-h-[44px] w-full rounded-xl text-sm font-semibold"
+        >
+          <Plus className="size-4" /> Custom exercise
+        </Button>
+      ) : (
+        <form onSubmit={submitCustom} className="flex gap-2 rounded-2xl border border-border/80 bg-card p-3">
+          <Input
+            value={customName}
+            onChange={(e) => setCustomName(e.target.value)}
+            placeholder="Type exercise name"
+            aria-label="Custom exercise name"
+            autoFocus
+            className="h-11 flex-1 rounded-xl"
+          />
+          <Button type="submit" disabled={!customName.trim()} className="min-h-[44px] rounded-xl px-4 font-bold">
+            Add
+          </Button>
+        </form>
+      )}
+
+      {visibleGroups.length === 0 ? (
+        <p className="rounded-2xl border border-border/80 bg-card p-4 text-center text-sm text-muted-foreground">
+          No matching exercises. Try Custom exercise above.
+        </p>
+      ) : (
+        visibleGroups.map(({ group, exercises }) => (
+          <section key={group} className="space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-primary">{group}</h2>
+            <ul className="overflow-hidden rounded-2xl border border-border/80 bg-card">
+              {exercises.map((name) => (
+                <li key={name} className="border-b border-border/60 last:border-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelect(name)}
+                    className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold transition-colors hover:bg-muted/40"
+                  >
+                    <span>{name}</span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
     </div>
   );
 }

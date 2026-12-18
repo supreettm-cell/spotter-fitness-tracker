@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TrackerSessionProvider, useTrackerSession } from "@/components/tracker-session";
 import { HeaderRestTimer, RestTimerProvider } from "@/components/rest-timer";
 import { buildSmsStartHref, getLinqPhoneNumber, SMS_FALLBACK_TEXT } from "@/lib/sms";
+import { useActiveWorkoutSession } from "@/lib/workout-session";
 
 export const Route = createFileRoute("/_app")({
   loader: async () => {
@@ -43,6 +44,7 @@ function AppLayout() {
   const navigate = useNavigate();
   const loaderData = Route.useLoaderData();
   const { storageMode, user } = useTrackerSession();
+  const activeSession = useActiveWorkoutSession(user?.id);
   const hasEmailAccount = Boolean(user && !user.is_anonymous);
   const configuredPhone =
     loaderData?.linqPhoneNumber ?? import.meta.env["VITE_LINQ_PHONE_NUMBER"] ?? null;
@@ -137,6 +139,27 @@ function AppLayout() {
           <p className="mb-4 rounded-xl border border-border/60 bg-card/70 px-3.5 py-2.5 text-xs text-muted-foreground">
             Guest mode: your entries are saved on this device.
           </p>
+        )}
+        {activeSession && (
+          <div
+            role="status"
+            aria-label="Workout in progress"
+            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-primary/50 bg-primary/10 px-3.5 py-2.5"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold uppercase tracking-wide text-primary">
+                Workout in progress
+              </p>
+              <p className="truncate text-sm font-semibold text-foreground">
+                {activeSession.dayName}
+              </p>
+            </div>
+            <Button asChild size="sm" className="min-h-[44px] shrink-0 rounded-xl px-4 text-xs font-bold">
+              <Link to="/log" search={{ planDay: activeSession.dayIndex }}>
+                Resume
+              </Link>
+            </Button>
+          </div>
         )}
         <Outlet />
         {smsSettingsOpen && (
@@ -238,7 +261,7 @@ function AppLayout() {
             <li key={to}>
               <Link
                 to={to}
-                className="flex flex-col items-center gap-1 py-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+                className="flex min-h-[44px] flex-col items-center justify-center gap-1 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
                 activeProps={{ className: "text-primary" }}
               >
                 <Icon className="size-5" />

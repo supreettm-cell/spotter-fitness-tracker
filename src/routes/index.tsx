@@ -218,6 +218,27 @@ function LandingPage() {
             </div>
 
             <WebTester />
+
+            <div className="mt-8 grid gap-3 text-left">
+              <div className="rounded-2xl border border-border/80 bg-card p-4">
+                <h2 className="font-display text-base font-bold text-foreground">Text your sets</h2>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Send a quick text like &ldquo;Bench 60kg 3x8&rdquo; and Spotter logs it.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border/80 bg-card p-4">
+                <h2 className="font-display text-base font-bold text-foreground">Track protein</h2>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Log meals in seconds and hit your daily protein target.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border/80 bg-card p-4">
+                <h2 className="font-display text-base font-bold text-foreground">Follow a plan</h2>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Pick a starter split or build your own custom workout plan.
+                </p>
+              </div>
+            </div>
           </section>
 
           <section aria-labelledby="examples-heading" className="mt-12">

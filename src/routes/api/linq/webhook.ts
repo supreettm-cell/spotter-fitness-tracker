@@ -10,14 +10,32 @@ const inFlightWebhooks = new Set<string>();
 const MAX_TIMESTAMP_AGE_SECONDS = 300;
 const LINQ_SEND_TIMEOUT_MS = 15_000;
 const LINQ_PARTNER_API_BASE = "https://api.linqapp.com/api/partner/v3";
+const DELIVERY_STATUS_EVENTS = new Set([
+  "message.sent",
+  "message.delivered",
+  "message.failed",
+]);
 
 interface LinqWebhookPayload {
   event_type?: string;
+  event_id?: string;
+  trace_id?: string;
+  error_code?: string | number;
   data?: Record<string, unknown>;
   direction?: string;
   sender_handle?: { handle?: string };
   chat?: { id?: string };
   parts?: Array<{ type?: string; value?: string }>;
+}
+
+function toSafeErrorCode(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") {
+    const normalized = String(value).trim();
+    if (normalized && normalized.length <= 64 && /^[a-zA-Z0-9_.-]+$/.test(normalized)) {
+      return normalized;
+    }
+  }
+  return "unknown";
 }
 
 function isFreshTimestamp(timestampHeader: string | null, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
@@ -110,6 +128,28 @@ export async function handleLinqWebhookPost(
     payload = JSON.parse(rawBody) as LinqWebhookPayload;
   } catch {
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  if (payload.event_type && DELIVERY_STATUS_EVENTS.has(payload.event_type)) {
+    const traceId = payload.trace_id || payload.event_id || webhookId;
+
+    if (payload.event_type === "message.failed") {
+      const errorCode = toSafeErrorCode(
+        payload.data?.["error_code"] ?? payload.data?.["code"] ?? payload.error_code,
+      );
+      console.warn("[linq-webhook] delivery failed", {
+        eventType: payload.event_type,
+        traceId,
+        errorCode,
+      });
+    } else {
+      console.info("[linq-webhook] delivery status", {
+        eventType: payload.event_type,
+        traceId,
+      });
+    }
+
+    return Response.json({ ok: true, eventType: payload.event_type }, { status: 200 });
   }
 
   if (payload.event_type && payload.event_type !== "message.received") {

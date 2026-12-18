@@ -441,3 +441,162 @@ describe("sanitized DB diagnostic logging", () => {
     }
   });
 });
+
+describe("POST /api/linq/webhook delivery status events", () => {
+  const TEST_SECRET = `whsec_${Buffer.from("super-secret-linq-key-123456").toString("base64")}`;
+
+  it.each(["message.sent", "message.delivered"] as const)(
+    "acknowledges %s with 200, logs sanitized diagnostics, and does not process or reply",
+    async (eventType) => {
+      const { handleLinqWebhookPost } = await import("@/routes/api/linq/webhook");
+      const { computeStandardWebhookSignature } = await import("@/lib/linq-webhook");
+
+      vi.stubEnv("LINQ_WEBHOOK_SECRET", TEST_SECRET);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      const webhookId = `wh_${eventType}_1`;
+      const rawBody = JSON.stringify({
+        event_type: eventType,
+        event_id: `evt_${eventType}_1`,
+        trace_id: "trace_active_123",
+        data: {
+          chat_id: "chat_active_1",
+          from: "+15550001111",
+          text: "Secret workout body",
+        },
+      });
+      const sig = computeStandardWebhookSignature(
+        TEST_SECRET,
+        webhookId,
+        String(nowSeconds),
+        rawBody,
+      );
+      const fetchMock = vi.fn();
+      const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+      try {
+        const res = await handleLinqWebhookPost(
+          {
+            request: new Request("http://localhost/api/linq/webhook", {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "webhook-id": webhookId,
+                "webhook-timestamp": String(nowSeconds),
+                "webhook-signature": `v1,${sig}`,
+              },
+              body: rawBody,
+            }),
+          },
+          { fetchFn: fetchMock as unknown as typeof fetch, nowSeconds },
+        );
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true, eventType });
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        expect(infoSpy).toHaveBeenCalledTimes(1);
+        const logged = JSON.stringify(infoSpy.mock.calls[0]);
+        expect(logged).toContain(eventType);
+        expect(logged).toContain("trace_active_123");
+        expect(logged).not.toContain("+15550001111");
+        expect(logged).not.toContain("Secret workout body");
+        expect(logged).not.toContain(TEST_SECRET);
+      } finally {
+        infoSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("acknowledges message.failed with 200, logs sanitized error code, and does not process or reply", async () => {
+    const { handleLinqWebhookPost } = await import("@/routes/api/linq/webhook");
+    const { computeStandardWebhookSignature } = await import("@/lib/linq-webhook");
+
+    vi.stubEnv("LINQ_WEBHOOK_SECRET", TEST_SECRET);
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const webhookId = "wh_failed_active_1";
+    const rawBody = JSON.stringify({
+      event_type: "message.failed",
+      event_id: "evt_failed_active_1",
+      trace_id: "trace_active_fail_456",
+      data: {
+        chat_id: "chat_active_2",
+        from: "+15550002222",
+        text: "Sensitive message",
+        error_code: "CARRIER_REJECTED",
+      },
+    });
+    const sig = computeStandardWebhookSignature(
+      TEST_SECRET,
+      webhookId,
+      String(nowSeconds),
+      rawBody,
+    );
+    const fetchMock = vi.fn();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const res = await handleLinqWebhookPost(
+        {
+          request: new Request("http://localhost/api/linq/webhook", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": webhookId,
+              "webhook-timestamp": String(nowSeconds),
+              "webhook-signature": `v1,${sig}`,
+            },
+            body: rawBody,
+          }),
+        },
+        { fetchFn: fetchMock as unknown as typeof fetch, nowSeconds },
+      );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, eventType: "message.failed" });
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(warnSpy.mock.calls[0]);
+      expect(logged).toContain("message.failed");
+      expect(logged).toContain("trace_active_fail_456");
+      expect(logged).toContain("CARRIER_REJECTED");
+      expect(logged).not.toContain("+15550002222");
+      expect(logged).not.toContain("Sensitive message");
+      expect(logged).not.toContain(TEST_SECRET);
+    } finally {
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["message.sent", "message.delivered", "message.failed"] as const)(
+    "returns 401 for %s with invalid webhook signature",
+    async (eventType) => {
+      const { handleLinqWebhookPost } = await import("@/routes/api/linq/webhook");
+      vi.stubEnv("LINQ_WEBHOOK_SECRET", TEST_SECRET);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+
+      try {
+        const res = await handleLinqWebhookPost(
+          {
+            request: new Request("http://localhost/api/linq/webhook", {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "webhook-id": "wh_bad_active_1",
+                "webhook-timestamp": String(nowSeconds),
+                "webhook-signature": "v1,bad-sig",
+              },
+              body: JSON.stringify({ event_type: eventType, event_id: "evt_bad_1" }),
+            }),
+          },
+          { nowSeconds },
+        );
+        expect(res.status).toBe(401);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+});

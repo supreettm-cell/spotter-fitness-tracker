@@ -91,6 +91,7 @@ export interface ProcessTurnResult {
   parsed: ParsedMessage;
   saved: boolean;
   duplicate?: boolean;
+  timings?: { parseMs: number; dbMs: number; aiMs: number };
 }
 
 function clampBody(text: string): string {
@@ -263,9 +264,18 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   let parsed: ParsedMessage;
   let finalReply: string;
   let saved = true;
+  let aiMs = 0;
 
-  if (shouldPreferAiFirst(input.text)) {
+  const parseStart = Date.now();
+  const ruleResult = parseSpotterText(input.text);
+  parsed = ruleResult.parsed;
+  finalReply = ruleResult.reply;
+  const parseMs = Date.now() - parseStart;
+
+  if (parsed.kind === "unknown") {
+    const aiStart = Date.now();
     const aiIntent = await classifyIntentWithGemini(input.text);
+    aiMs = Date.now() - aiStart;
     const mapped = mapAiIntentToTurn(aiIntent);
     if (mapped) {
       parsed = mapped.parsed;
@@ -273,28 +283,10 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
     } else if (isQuestionText(input.text)) {
       parsed = { kind: "unknown" };
       finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
-    } else {
-      const ruleResult = parseSpotterText(input.text);
-      parsed = ruleResult.parsed;
-      finalReply = ruleResult.reply;
-    }
-  } else {
-    const ruleResult = parseSpotterText(input.text);
-    parsed = ruleResult.parsed;
-    finalReply = ruleResult.reply;
-
-    if (parsed.kind === "unknown") {
-      const aiIntent = await classifyIntentWithGemini(input.text);
-      const mapped = mapAiIntentToTurn(aiIntent);
-      if (mapped) {
-        parsed = mapped.parsed;
-        finalReply = mapped.reply;
-      } else if (isQuestionText(input.text)) {
-        parsed = { kind: "unknown" };
-        finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
-      }
     }
   }
+
+  const dbStart = Date.now();
 
   if (parsed.kind === "food") {
     const macros = extractFoodMacros(input.text);
@@ -475,7 +467,12 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
     kind: parsed.kind,
   });
 
-  return { reply: finalReply, parsed, saved };
+  return {
+    reply: finalReply,
+    parsed,
+    saved,
+    timings: { parseMs, dbMs: Date.now() - dbStart, aiMs },
+  };
 }
 
 export async function recordOutgoingTurn(params: {

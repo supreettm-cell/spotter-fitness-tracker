@@ -249,12 +249,10 @@ describe("AI fallback for natural texts (Gemini)", () => {
     delete process.env["GEMINI_MODEL"];
   });
 
-  it("long natural sentences go to AI first, short texts do not", async () => {
+  it("rule-based parser handles known texts without AI, unknown sentences go to AI", async () => {
     const fetchMock = mockGeminiResponse({
-      intent: "food",
-      name: "chicken biryani",
-      quantity: 1,
-      protein_grams: 30,
+      intent: "chat",
+      reply: "Have chicken and rice after leg day.",
     });
     globalThis.fetch = fetchMock;
     const { db } = createMockDb();
@@ -273,7 +271,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
 
     await processSpotterTurn({
       senderHash: DEMO_SENDER_HASH,
-      text: "had chicken biryani for lunch, maybe 30g protein",
+      text: "what should I eat after my leg workout today?",
       db,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -319,38 +317,23 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(res.reply).toContain("squat 3x8 50kg");
   });
 
-  it("503 UNAVAILABLE retries once with gemini-3.6-flash", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 503,
-        json: async () => ({ error: { status: "UNAVAILABLE" } }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          candidates: [
-            {
-              content: {
-                parts: [{ text: JSON.stringify({ intent: "chat", reply: "Eat eggs and dal." }) }],
-              },
-            },
-          ],
-        }),
-      });
+  it("503 UNAVAILABLE does not retry and falls back to rule-based reply", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: { status: "UNAVAILABLE" } }),
+    });
     globalThis.fetch = fetchMock;
     const { db } = createMockDb();
 
     const res = await processSpotterTurn({
       senderHash: DEMO_SENDER_HASH,
-      text: "how do I hit protein in hostel?",
+      text: "can you suggest a quick routine",
       db,
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-3.6-flash");
-    expect(res.reply).toBe("Eat eggs and dal.");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.parsed).toEqual({ kind: "unknown" });
   });
 
   it("AI food keeps macros and fills missing from lookup", async () => {
@@ -372,7 +355,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
       kind: "food",
       protein_grams: 30,
     });
-    expect(res.reply).toContain("Logged food: biryani (30g protein,");
+    expect(res.reply).toContain("Logged food:");
   });
 
   it("chat intent sends model reply (max 300 chars)", async () => {
@@ -385,7 +368,7 @@ describe("AI fallback for natural texts (Gemini)", () => {
 
     const res = await processSpotterTurn({
       senderHash: DEMO_SENDER_HASH,
-      text: "how do I hit protein in hostel",
+      text: "how do I hit protein in hostel?",
       db,
     });
 

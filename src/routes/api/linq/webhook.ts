@@ -1,3 +1,4 @@
+import { waitUntil } from "@vercel/functions";
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { verifyStandardWebhookSignature } from "@/lib/linq-webhook";
@@ -10,8 +11,10 @@ import { hashSender, processSpotterTurn, recordOutgoingTurn, withTurnDeadline } 
 const inFlightWebhooks = new Set<string>();
 
 const MAX_TIMESTAMP_AGE_SECONDS = 300;
-const LINQ_SEND_TIMEOUT_MS = 15_000;
+const LINQ_SEND_TIMEOUT_MS = 8_000;
+const LINQ_SEND_MAX_RETRIES = 1;
 const LINQ_PARTNER_API_BASE = "https://api.linqapp.com/api/partner/v3";
+const linqFetch = fetch;
 const DELIVERY_STATUS_EVENTS = new Set([
   "message.sent",
   "message.delivered",
@@ -66,7 +69,7 @@ async function sendLinqMessage(
   chatId: string,
   text: string,
   webhookId: string,
-  fetchFn: typeof fetch = fetch,
+  fetchFn: typeof fetch = linqFetch,
 ): Promise<boolean> {
   const apiKey = process.env["LINQ_API_KEY"]?.trim();
   const fromNumber = process.env["LINQ_PHONE_NUMBER"]?.trim();
@@ -74,32 +77,44 @@ async function sendLinqMessage(
     return false;
   }
 
-  const response = await fetchFn(
-    `${LINQ_PARTNER_API_BASE}/chats/${encodeURIComponent(chatId)}/messages`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-        "Idempotency-Key": webhookId,
-      },
-      body: JSON.stringify({
-        from: fromNumber,
-        message: {
-          parts: [{ type: "text", value: text }],
-        },
-      }),
-      signal: AbortSignal.timeout(LINQ_SEND_TIMEOUT_MS),
+  const url = `${LINQ_PARTNER_API_BASE}/chats/${encodeURIComponent(chatId)}/messages`;
+  const init: RequestInit = {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${apiKey}`,
+      "Idempotency-Key": webhookId,
     },
-  );
+    body: JSON.stringify({
+      from: fromNumber,
+      message: {
+        parts: [{ type: "text", value: text }],
+      },
+    }),
+  };
 
-  return response.ok;
+  for (let attempt = 0; attempt <= LINQ_SEND_MAX_RETRIES; attempt++) {
+    try {
+      const response = await fetchFn(url, {
+        ...init,
+        signal: AbortSignal.timeout(LINQ_SEND_TIMEOUT_MS),
+      });
+      if (response.ok) {
+        return true;
+      }
+    } catch {
+      // Retry once on network/timeout error
+    }
+  }
+
+  return false;
 }
 
 export interface WebhookDeps {
   db?: SupabaseClient;
   fetchFn?: typeof fetch;
   nowSeconds?: number;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export async function handleLinqWebhookPost(
@@ -171,86 +186,104 @@ export async function handleLinqWebhookPost(
     return Response.json({ ok: true, ignored: true }, { status: 200 });
   }
 
+  const dedupeId = payload.event_id || webhookId;
+  if (inFlightWebhooks.has(dedupeId)) {
+    return Response.json({ ok: true, duplicate: true }, { status: 200 });
+  }
+
   const db = deps.db ?? getTextSupabaseClient();
   const outWebhookId = `${webhookId}:out`;
+  const waitUntilFn = deps.waitUntil ?? waitUntil;
 
-  const { data: existingOut } = await db
-    .from("chat_turns")
-    .select("id")
-    .eq("webhook_id", outWebhookId)
-    .maybeSingle();
+  inFlightWebhooks.add(dedupeId);
+  const work = (async () => {
+    try {
+      const senderHash = hashSender(phone);
+      const dbReadStart = Date.now();
+      const [{ data: existingOut }, { data: existingIn }, rateLimited] = await Promise.all([
+        db.from("chat_turns").select("id").eq("webhook_id", outWebhookId).maybeSingle(),
+        db.from("chat_turns").select("id").eq("webhook_id", webhookId).maybeSingle(),
+        checkRateLimit(db, `webhook:${senderHash}`, 30),
+      ]);
+      const preDbMs = Date.now() - dbReadStart;
 
-  if (existingOut) {
-    return Response.json({ ok: true, duplicate: true }, { status: 200 });
-  }
-
-  if (inFlightWebhooks.has(webhookId)) {
-    return Response.json({ ok: true, duplicate: true }, { status: 200 });
-  }
-
-  inFlightWebhooks.add(webhookId);
-  try {
-    const { data: existingIn } = await db
-      .from("chat_turns")
-      .select("id")
-      .eq("webhook_id", webhookId)
-      .maybeSingle();
-
-    const senderHash = hashSender(phone);
-    if (await checkRateLimit(db, `webhook:${senderHash}`, 30)) {
-      return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
-    }
-    let reply: string;
-    let parsed: ReturnType<typeof parseSpotterText>["parsed"];
-
-    if (existingIn) {
-      const parsedResult = parseSpotterText(text);
-      reply = parsedResult.reply;
-      parsed = parsedResult.parsed;
-    } else {
-      const result = await withTurnDeadline(
-        processSpotterTurn({
-          senderHash,
-          text,
-          webhookId,
-          db,
-          deferOutInsert: true,
-        }),
-        () => {
-          const r = parseSpotterText(text);
-          return {
-            parsed: r.parsed,
-            reply: r.parsed.kind === "unknown" ? HELP_SHORT : r.reply,
-            saved: false,
-          };
-        },
-        12_000,
-      );
-
-      if ("duplicate" in result && result.duplicate) {
-        return Response.json({ ok: true, duplicate: true }, { status: 200 });
+      if (existingOut || rateLimited) {
+        return;
       }
-      reply = result.reply;
-      parsed = result.parsed;
+
+      let reply: string;
+      let parsed: ReturnType<typeof parseSpotterText>["parsed"];
+      let parseMs = 0;
+      let dbMs = preDbMs;
+      let aiMs = 0;
+
+      if (existingIn) {
+        const pStart = Date.now();
+        const parsedResult = parseSpotterText(text);
+        parseMs = Date.now() - pStart;
+        reply = parsedResult.reply;
+        parsed = parsedResult.parsed;
+      } else {
+        const result = await withTurnDeadline(
+          processSpotterTurn({
+            senderHash,
+            text,
+            webhookId,
+            db,
+            deferOutInsert: true,
+          }),
+          () => {
+            const r = parseSpotterText(text);
+            return {
+              parsed: r.parsed,
+              reply: r.parsed.kind === "unknown" ? HELP_SHORT : r.reply,
+              saved: false,
+              timings: { parseMs: 0, dbMs: 0, aiMs: 0 },
+            };
+          },
+          12_000,
+        );
+
+        if ("duplicate" in result && result.duplicate) {
+          return;
+        }
+        reply = result.reply;
+        parsed = result.parsed;
+        if ("timings" in result && result.timings) {
+          parseMs = result.timings.parseMs;
+          dbMs += result.timings.dbMs;
+          aiMs = result.timings.aiMs;
+        }
+      }
+
+      const sendStart = Date.now();
+      const accepted = await sendLinqMessage(chatId, reply, webhookId, deps.fetchFn);
+      const sendMs = Date.now() - sendStart;
+
+      if (accepted) {
+        await recordOutgoingTurn({
+          senderHash,
+          reply,
+          parsed,
+          webhookId: outWebhookId,
+          db,
+        });
+      }
+
+      console.info("[linq-webhook] turn", {
+        webhookId,
+        parseMs,
+        dbMs,
+        aiMs,
+        sendMs,
+      });
+    } finally {
+      inFlightWebhooks.delete(dedupeId);
     }
+  })();
 
-    const accepted = await sendLinqMessage(chatId, reply, webhookId, deps.fetchFn);
-    if (!accepted) {
-      return Response.json({ ok: false, error: "Failed to accept reply" }, { status: 502 });
-    }
-
-    await recordOutgoingTurn({
-      senderHash,
-      reply,
-      parsed,
-      webhookId: outWebhookId,
-      db,
-    });
-
-    return Response.json({ ok: true }, { status: 200 });
-  } finally {
-    inFlightWebhooks.delete(webhookId);
-  }
+  waitUntilFn(work);
+  return Response.json({ ok: true }, { status: 200 });
 }
 
 export const Route = createFileRoute("/api/linq/webhook")({

@@ -2,6 +2,10 @@
 
 > Note: Git tag `v7` corresponds to portal release `v5`.
 
+## v5.1 — 18 Dec 2026
+- Linq texting performance: immediate HTTP 200 webhook ack with `waitUntil` background processing, rule-based parser first (skipping Gemini when handled), 6 s Gemini timeout with no 503 retries, single Linq send per turn, module-level client reuse, parallelized DB reads, Vercel region/maxDuration config, and per-turn timings (`parseMs`, `dbMs`, `aiMs`, `sendMs`)
+- Auth sign-up & guest upgrade: session-aware redirect to `/log`, separate `updateUser` email/password calls, reauth fallback, and friendly error messages
+
 ## v5 — 18 Dec 2026
 - Linq SMS/RCS texting backend (`/api/linq/webhook`, `/api/turns`, `/api/health`, `/api/text-sync`, `/api/text-sync/ack`, `/api/brain`)
 - Natural-language parser + Gemini AI intent classification with 6 s AI timeout and 12 s total deadline

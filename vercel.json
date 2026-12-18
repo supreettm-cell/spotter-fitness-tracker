@@ -1,0 +1,8 @@
+{
+  "regions": ["iad1"],
+  "functions": {
+    "src/routes/api/**/*.ts": {
+      "maxDuration": 30
+    }
+  }
+}

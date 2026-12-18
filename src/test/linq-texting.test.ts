@@ -124,10 +124,17 @@ describe("Spotter Linq texting", () => {
       { timestamp: now },
     );
 
+    const pending: Promise<unknown>[] = [];
     const res = await handleLinqWebhookPost(
       { request: req },
-      { db, fetchFn: fetchMock as unknown as typeof fetch, nowSeconds: now },
+      {
+        db,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        nowSeconds: now,
+        waitUntil: (p) => pending.push(p),
+      },
     );
+    await Promise.all(pending);
 
     expect(res.status).toBe(200);
     expect(upsertedUsers).toHaveLength(1);
@@ -265,13 +272,20 @@ describe("Spotter Linq texting", () => {
       { webhookId: "msg_dup", timestamp: now },
     );
 
+    const pending: Promise<unknown>[] = [];
     const res = await handleLinqWebhookPost(
       { request: req },
-      { db, fetchFn: fetchMock as unknown as typeof fetch, nowSeconds: now },
+      {
+        db,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        nowSeconds: now,
+        waitUntil: (p) => pending.push(p),
+      },
     );
+    await Promise.all(pending);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, duplicate: true });
+    expect(await res.json()).toEqual({ ok: true });
     expect(insertedTurns).toHaveLength(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -306,13 +320,20 @@ describe("Spotter Linq texting", () => {
       { webhookId: "msg_race", timestamp: now },
     );
 
+    const pending: Promise<unknown>[] = [];
     const res = await handleLinqWebhookPost(
       { request: req },
-      { db, fetchFn: fetchMock as unknown as typeof fetch, nowSeconds: now },
+      {
+        db,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        nowSeconds: now,
+        waitUntil: (p) => pending.push(p),
+      },
     );
+    await Promise.all(pending);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, duplicate: true });
+    expect(await res.json()).toEqual({ ok: true });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -355,11 +376,18 @@ describe("Spotter Linq texting", () => {
 
     // 1. First attempt: Linq delivery fails -> 502, only incoming turn saved
     const failFetch = vi.fn(async () => new Response("upstream error", { status: 500 }));
+    const pending1: Promise<unknown>[] = [];
     const res1 = await handleLinqWebhookPost(
       { request: makeReq() },
-      { db, fetchFn: failFetch as unknown as typeof fetch, nowSeconds: now },
+      {
+        db,
+        fetchFn: failFetch as unknown as typeof fetch,
+        nowSeconds: now,
+        waitUntil: (p) => pending1.push(p),
+      },
     );
-    expect(res1.status).toBe(502);
+    await Promise.all(pending1);
+    expect(res1.status).toBe(200);
     expect(insertedTurns).toHaveLength(1);
     expect(insertedTurns[0]?.["direction"]).toBe("in");
     expect(((failFetch.mock.calls[0] as unknown[] | undefined)?.[1] as RequestInit | undefined)?.headers).toMatchObject({
@@ -368,10 +396,17 @@ describe("Spotter Linq texting", () => {
 
     // 2. Retry: Linq accepts (202) -> 200, outgoing turn saved, same Idempotency-Key, no duplicate incoming turn
     const okFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 202 }));
+    const pending2: Promise<unknown>[] = [];
     const res2 = await handleLinqWebhookPost(
       { request: makeReq() },
-      { db, fetchFn: okFetch as unknown as typeof fetch, nowSeconds: now },
+      {
+        db,
+        fetchFn: okFetch as unknown as typeof fetch,
+        nowSeconds: now,
+        waitUntil: (p) => pending2.push(p),
+      },
     );
+    await Promise.all(pending2);
     expect(res2.status).toBe(200);
     expect(insertedTurns).toHaveLength(2);
     expect(insertedTurns[1]?.["direction"]).toBe("out");
@@ -380,14 +415,21 @@ describe("Spotter Linq texting", () => {
       "Idempotency-Key": "msg_retry",
     });
 
-    // 3. Subsequent duplicate after success -> 200 duplicate, no SMS sent
+    // 3. Subsequent duplicate after success -> 200, no SMS sent
     const dupFetch = vi.fn();
+    const pending3: Promise<unknown>[] = [];
     const res3 = await handleLinqWebhookPost(
       { request: makeReq() },
-      { db, fetchFn: dupFetch as unknown as typeof fetch, nowSeconds: now },
+      {
+        db,
+        fetchFn: dupFetch as unknown as typeof fetch,
+        nowSeconds: now,
+        waitUntil: (p) => pending3.push(p),
+      },
     );
+    await Promise.all(pending3);
     expect(res3.status).toBe(200);
-    expect(await res3.json()).toEqual({ ok: true, duplicate: true });
+    expect(await res3.json()).toEqual({ ok: true });
     expect(dupFetch).not.toHaveBeenCalled();
   });
 

@@ -6,7 +6,9 @@ import { STARTER_PLANS } from "./plans";
 import {
   extractFoodMacros,
   HELP_SHORT,
+  isWorkoutWithinLimits,
   parseSpotterText,
+  SANITY_LIMIT_REPLY,
   type ParsedMessage,
 } from "./text-parser";
 import {
@@ -126,13 +128,21 @@ function mapAiIntentToTurn(
   aiIntent: Awaited<ReturnType<typeof classifyIntentWithGemini>>,
 ): { parsed: ParsedMessage; reply: string } | null {
   if (aiIntent.intent === "workout") {
+    const unit = aiIntent.unit ?? null;
+    const weight = aiIntent.weight ?? null;
+    if (!isWorkoutWithinLimits(aiIntent.sets, aiIntent.reps, weight, unit)) {
+      return {
+        parsed: { kind: "unknown" },
+        reply: SANITY_LIMIT_REPLY,
+      };
+    }
     const parsed: ParsedMessage = {
       kind: "workout",
       exercise: normalizeExerciseName(aiIntent.exercise),
       sets: aiIntent.sets,
       reps: aiIntent.reps,
-      weight: aiIntent.weight ?? null,
-      unit: aiIntent.unit ?? null,
+      weight,
+      unit,
     };
     const weightPart =
       parsed.weight !== null ? ` ${parsed.weight}${parsed.unit ?? "kg"}` : "";
@@ -192,11 +202,18 @@ const QUESTION_WORDS_RE = /\b(how|what|why|should|can|is|does)\b/i;
 
 function isQuestionText(text: string): boolean {
   const trimmed = text.trim();
-  return trimmed.endsWith("?") || QUESTION_WORDS_RE.test(trimmed);
+  return (
+    trimmed.endsWith("?") ||
+    QUESTION_WORDS_RE.test(trimmed) ||
+    /\b(what's next|whats next|next workout)\b/i.test(trimmed)
+  );
 }
 
 function builtInQuestionTip(text: string): string | null {
   const lower = text.toLowerCase();
+  if (/\b(what should i train today|what's next|whats next|next workout)\b/.test(lower)) {
+    return formatStarterPlanReply();
+  }
   if (/\bprotein\b/.test(lower) && /\b(hostel|mess|hit|cheap|get|eat)\b/.test(lower)) {
     return "Hostel protein: eggs (6g each), dal (9g a bowl), paneer (18g per 100g), milk (8g a glass), soya chunks (26g per 50g), whey if you can. Aim for 1.6g per kg of bodyweight.";
   }
@@ -213,6 +230,32 @@ function builtInQuestionTip(text: string): string | null {
     return "Bulking: +250-300 kcal surplus with 1.6g/kg protein. Cutting: -300-500 kcal deficit, keep protein high and lift heavy.";
   }
   return null;
+}
+
+export function hashDemoSender(demoId?: string): string {
+  const trimmed = (demoId ?? "").trim();
+  if (!trimmed) return DEMO_SENDER_HASH;
+  const secret = process.env["TEXT_HASH_SECRET"] ?? "spotter-dev-secret";
+  const digest = createHmac("sha256", secret).update(trimmed).digest("hex").slice(0, 16);
+  return `u_demo_${digest}`;
+}
+
+export async function withTurnDeadline<T>(
+  work: Promise<T>,
+  fallback: () => T,
+  ms = 12_000,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback()), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
@@ -273,13 +316,15 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       .select("id, parsed")
       .eq("sender_hash", input.senderHash)
       .eq("direction", "in")
+      .gte("created_at", startOfTodayIstIso())
       .order("created_at", { ascending: false })
       .limit(50);
 
     if (fetchErr || !Array.isArray(recentRows)) {
       finalReply = "Nothing to undo right now.";
     } else {
-      const targetExercise = parsed.kind === "delete_last" ? parsed.exercise.toLowerCase() : null;
+      const targetExercise =
+        parsed.kind === "delete_last" ? normalizeExerciseName(parsed.exercise).toLowerCase() : null;
       const match = (recentRows as Array<{ id: string; parsed: Record<string, unknown> | null }>).find(
         (row) => {
           const p = row.parsed;

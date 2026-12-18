@@ -437,6 +437,15 @@ describe("text-sync", () => {
         select: () => ({
           eq: () => ({
             eq: () => ({
+              gte: () => ({
+                order: () => ({
+                  limit: () => ({
+                    gte: async () => ({ data: storedTurns, error: null }),
+                    then: (resolve: (v: { data: Array<Record<string, unknown>>; error: null }) => void) =>
+                      resolve({ data: storedTurns, error: null }),
+                  }),
+                }),
+              }),
               order: () => ({
                 limit: () => ({
                   gte: async () => ({ data: storedTurns, error: null }),

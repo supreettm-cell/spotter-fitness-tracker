@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash"] as const;
-const GEMINI_TIMEOUT_MS = 8_000;
+const GEMINI_TIMEOUT_MS = 6_000;
 const MAX_INPUT_CHARS = 500;
 
 export const AiIntentSchema = z.discriminatedUnion("intent", [

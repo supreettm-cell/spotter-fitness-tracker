@@ -43,10 +43,20 @@ function WebTester() {
     setTurns((prev) => [...prev, { from: "me", text: message }]);
     let reply = BRAIN_ERROR;
     try {
+      let demoId = "";
+      try {
+        demoId = localStorage.getItem("spotter_demo_id") ?? "";
+        if (!demoId) {
+          demoId = crypto.randomUUID();
+          localStorage.setItem("spotter_demo_id", demoId);
+        }
+      } catch {
+        // ignore storage errors
+      }
       const response = await fetch("/api/brain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: message }),
+        body: JSON.stringify({ text: message, ...(demoId ? { demoId } : {}) }),
       });
       if (response.ok) {
         const data: unknown = await response.json();

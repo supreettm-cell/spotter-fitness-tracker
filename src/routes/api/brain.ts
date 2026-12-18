@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
-import { DEMO_SENDER_HASH, processSpotterTurn } from "@/lib/text-turns";
+import { HELP_SHORT, parseSpotterText } from "@/lib/text-parser";
+import { hashDemoSender, processSpotterTurn, withTurnDeadline } from "@/lib/text-turns";
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
@@ -45,17 +46,28 @@ export async function handleBrainPost(
     return Response.json({ error: "Request body must be a JSON object" }, { status: 400 });
   }
 
-  const { text } = rawBody as { text?: unknown };
+  const { text, demoId } = rawBody as { text?: unknown; demoId?: unknown };
   if (typeof text !== "string" || !text.trim()) {
     return Response.json({ error: "Missing text" }, { status: 400 });
   }
 
   const client = db ?? getTextSupabaseClient();
-  const result = await processSpotterTurn({
-    senderHash: DEMO_SENDER_HASH,
-    text,
-    db: client,
-  });
+  const result = await withTurnDeadline(
+    processSpotterTurn({
+      senderHash: hashDemoSender(typeof demoId === "string" ? demoId : undefined),
+      text,
+      db: client,
+    }),
+    () => {
+      const r = parseSpotterText(text);
+      return {
+        parsed: r.parsed,
+        reply: r.parsed.kind === "unknown" ? HELP_SHORT : r.reply,
+        saved: false,
+      };
+    },
+    12_000,
+  );
 
   return Response.json(result, { status: 200 });
 }

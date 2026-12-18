@@ -16,6 +16,13 @@ export type ParsedMessage =
       reps: number;
       weight: number | null;
       unit: "kg" | "lb" | null;
+      weights?: number[];
+    }
+  | {
+      kind: "cardio";
+      activity: string;
+      duration_sec?: number;
+      distance_km?: number;
     }
   | {
       kind: "food";
@@ -111,7 +118,9 @@ function parseFoodItems(
   if (parts.length === 0) return [];
 
   const items: Array<{ name: string; quantity: number; unit?: string }> = [];
-  for (const part of parts) {
+  for (const rawPart of parts) {
+    const part = rawPart.replace(/^(?:ate|had|eaten)\s+/i, "").trim();
+    if (!part) continue;
     const match = part.match(FOOD_ITEM_RE);
     if (match) {
       const quantity = Number.parseFloat(match[1] ?? "");
@@ -214,6 +223,74 @@ function parseNaturalWorkout(text: string): ParseResult | null {
   return null;
 }
 
+export const SANITY_LIMIT_REPLY = "That looks off. Try like squat 3x8 50kg.";
+
+export function isWorkoutWithinLimits(
+  sets: number,
+  reps: number,
+  weight: number | null,
+  unit: "kg" | "lb" | null,
+): boolean {
+  if (!Number.isFinite(sets) || sets < 1 || sets > 20) return false;
+  if (!Number.isFinite(reps) || reps < 1 || reps > 100) return false;
+  if (weight !== null) {
+    const maxWeight = unit === "lb" ? 1100 : 500;
+    if (!Number.isFinite(weight) || weight < 0 || weight > maxWeight) return false;
+  }
+  return true;
+}
+
+function parseCardioOrHold(text: string): ParseResult | null {
+  const secMatch = text.match(/^([a-zA-Z][a-zA-Z\s-]{1,30}?)\s+(\d+(?:\.\d+)?)\s*(?:sec|secs|s|min|mins|m)$/i);
+  if (secMatch) {
+    const activity = (secMatch[1] ?? "").trim().toLowerCase();
+    const rawVal = Number.parseFloat(secMatch[2] ?? "");
+    const isMin = /\b(?:min|mins|m)$/i.test(text);
+    const duration_sec = Math.round(isMin ? rawVal * 60 : rawVal);
+    if (Number.isFinite(duration_sec) && duration_sec > 0) {
+      return {
+        parsed: { kind: "cardio", activity, duration_sec },
+        reply: `Logged ${activity}: ${duration_sec} s.`,
+      };
+    }
+  }
+
+  const distMatch = text.match(/^(?:ran|run|jog|jogged|walk|walked|cycle|cycled|swim|swam)\s+(\d+(?:\.\d+)?)\s*km$/i);
+  if (distMatch) {
+    const distance_km = Number.parseFloat(distMatch[1] ?? "");
+    if (Number.isFinite(distance_km) && distance_km > 0) {
+      return {
+        parsed: { kind: "cardio", activity: "run", distance_km },
+        reply: `Logged run: ${distance_km} km.`,
+      };
+    }
+  }
+  return null;
+}
+
+function parseMultiWeightWorkout(text: string): ParseResult | null {
+  const m = text.match(
+    /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×]\s*(\d+)\s+((?:\d+(?:\.\d+)?\s*(?:kg|kgs|kilo|kilos|lb|lbs|pound|pounds)\s*){2,})$/i,
+  );
+  if (!m) return null;
+  const exercise = normalizeExerciseName(m[1] ?? "");
+  const sets = Number.parseInt(m[2] ?? "", 10);
+  const reps = Number.parseInt(m[3] ?? "", 10);
+  const weightMatches = [...(m[4] ?? "").matchAll(/(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)/gi)];
+  const weights = weightMatches.map((wm) => Number.parseFloat(wm[1] ?? "0"));
+  const unit = normalizeUnit(weightMatches[0]?.[2]) ?? "kg";
+  if (weights.length < 2) return null;
+  for (const w of weights) {
+    if (!isWorkoutWithinLimits(sets, reps, w, unit)) {
+      return { parsed: { kind: "unknown" }, reply: SANITY_LIMIT_REPLY };
+    }
+  }
+  return {
+    parsed: { kind: "workout", exercise, sets, reps, weight: weights[0] ?? 0, unit, weights },
+    reply: `Logged ${exercise}: ${sets}x${reps} @ ${weights.join("/")}${unit}.`,
+  };
+}
+
 export function parseSpotterText(rawText: string): ParseResult {
   const text = rawText.trim();
 
@@ -267,6 +344,16 @@ export function parseSpotterText(rawText: string): ParseResult {
     };
   }
 
+  const cardio = parseCardioOrHold(text);
+  if (cardio) {
+    return cardio;
+  }
+
+  const multiWeight = parseMultiWeightWorkout(text);
+  if (multiWeight) {
+    return multiWeight;
+  }
+
   const naturalWorkout = parseNaturalWorkout(text);
   if (naturalWorkout) {
     return naturalWorkout;
@@ -280,7 +367,10 @@ export function parseSpotterText(rawText: string): ParseResult {
     const weight = workoutMatch[4] ? Number.parseFloat(workoutMatch[4]) : null;
     const unit = normalizeUnit(workoutMatch[5]) ?? (weight !== null ? "kg" : null);
 
-    if (sets > 0 && reps > 0 && !(weight === null && sets >= 20)) {
+    if (sets >= 0 && reps >= 0 && !(weight === null && sets >= 20)) {
+      if (!isWorkoutWithinLimits(sets, reps, weight, unit)) {
+        return { parsed: { kind: "unknown" }, reply: SANITY_LIMIT_REPLY };
+      }
       const weightText = weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
       return {
         parsed: { kind: "workout", exercise, sets, reps, weight, unit },
@@ -333,8 +423,9 @@ export function parseSpotterText(rawText: string): ParseResult {
       const totals = items.reduce(
         (acc, item) => {
           const base = lookupFoodNutrition(item.name);
-          acc.protein += Math.round(base.protein_grams * item.quantity);
-          acc.calories += Math.round(base.calories * item.quantity);
+          const scale = item.unit === "g" ? item.quantity / 100 : item.quantity;
+          acc.protein += Math.round(base.protein_grams * scale);
+          acc.calories += Math.round(base.calories * scale);
           return acc;
         },
         { protein: 0, calories: 0 },

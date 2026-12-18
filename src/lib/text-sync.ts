@@ -31,6 +31,27 @@ export function clearSavedLinkCode(): void {
 }
 
 const FOOD_NUTRITION_TABLE: Array<{ pattern: RegExp; protein_grams: number; calories: number }> = [
+  { pattern: /\bmasala\s+dosa\b/i, protein_grams: 6, calories: 380 },
+  { pattern: /\bplain\s+dosa\b/i, protein_grams: 4, calories: 170 },
+  { pattern: /\bidli\b/i, protein_grams: 2, calories: 60 },
+  { pattern: /\bvada\b/i, protein_grams: 4, calories: 180 },
+  { pattern: /\bpoha\b/i, protein_grams: 5, calories: 250 },
+  { pattern: /\bupma\b/i, protein_grams: 6, calories: 250 },
+  { pattern: /\brajma\s+rice\b/i, protein_grams: 14, calories: 420 },
+  { pattern: /\bchole\b/i, protein_grams: 12, calories: 320 },
+  { pattern: /\baloo\s+paratha\b/i, protein_grams: 6, calories: 300 },
+  { pattern: /\bpaneer\s+sabzi\b/i, protein_grams: 16, calories: 320 },
+  { pattern: /\bcurd\s+bowl\b/i, protein_grams: 8, calories: 140 },
+  { pattern: /\bsambar\b/i, protein_grams: 5, calories: 130 },
+  { pattern: /\bsoya\s+chunks?\b/i, protein_grams: 26, calories: 170 },
+  { pattern: /\bpeanut\s+butter\b/i, protein_grams: 4, calories: 95 },
+  { pattern: /\bbanana\s+shake\b/i, protein_grams: 9, calories: 260 },
+  { pattern: /\bmaggi\b/i, protein_grams: 8, calories: 310 },
+  { pattern: /\bsamosa\b/i, protein_grams: 4, calories: 260 },
+  { pattern: /\bchicken\s+curry\b/i, protein_grams: 24, calories: 280 },
+  { pattern: /\begg\s+bhurji\b/i, protein_grams: 14, calories: 220 },
+  { pattern: /\bsprouts\b/i, protein_grams: 10, calories: 120 },
+  { pattern: /\boats\b/i, protein_grams: 10, calories: 300 },
   { pattern: /\begg(s)?\b/i, protein_grams: 6, calories: 70 },
   { pattern: /\bdal\b/i, protein_grams: 9, calories: 150 },
   { pattern: /\brice\b/i, protein_grams: 4, calories: 200 },
@@ -187,11 +208,12 @@ async function runSyncTextedItems(
         } else {
           for (const food of p.items ?? []) {
             const qty = Math.max(1, food.quantity || 1);
+            const scale = food.unit === "g" ? qty / 100 : qty;
             const base = lookupFoodNutrition(food.name);
             await addMeal(mode, {
-              meal_name: qty > 1 ? `${qty} ${food.name}` : food.name,
-              protein_grams: Math.round(base.protein_grams * qty),
-              calories: Math.round(base.calories * qty),
+              meal_name: qty > 1 && food.unit !== "g" ? `${qty} ${food.name}` : food.name,
+              protein_grams: Math.round(base.protein_grams * scale),
+              calories: Math.round(base.calories * scale),
               created_at: item.created_at,
             });
           }

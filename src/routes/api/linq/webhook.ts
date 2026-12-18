@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { verifyStandardWebhookSignature } from "@/lib/linq-webhook";
 import { parseSpotterText } from "@/lib/text-parser";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
-import { hashSender, processSpotterTurn, recordOutgoingTurn } from "@/lib/text-turns";
+import { HELP_SHORT } from "@/lib/text-parser";
+import { hashSender, processSpotterTurn, recordOutgoingTurn, withTurnDeadline } from "@/lib/text-turns";
 
 const inFlightWebhooks = new Set<string>();
 
@@ -203,15 +204,26 @@ export async function handleLinqWebhookPost(
       reply = parsedResult.reply;
       parsed = parsedResult.parsed;
     } else {
-      const result = await processSpotterTurn({
-        senderHash,
-        text,
-        webhookId,
-        db,
-        deferOutInsert: true,
-      });
+      const result = await withTurnDeadline(
+        processSpotterTurn({
+          senderHash,
+          text,
+          webhookId,
+          db,
+          deferOutInsert: true,
+        }),
+        () => {
+          const r = parseSpotterText(text);
+          return {
+            parsed: r.parsed,
+            reply: r.parsed.kind === "unknown" ? HELP_SHORT : r.reply,
+            saved: false,
+          };
+        },
+        12_000,
+      );
 
-      if (result.duplicate) {
+      if ("duplicate" in result && result.duplicate) {
         return Response.json({ ok: true, duplicate: true }, { status: 200 });
       }
       reply = result.reply;

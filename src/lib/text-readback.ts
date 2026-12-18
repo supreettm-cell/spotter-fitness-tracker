@@ -63,15 +63,22 @@ function foodTotals(parsed: Extract<ParsedMessage, { kind: "food" }>): { protein
 
 export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): string {
   const todayKey = istDayKey(now);
-  const workouts: string[] = [];
+  const grouped = new Map<string, string[]>();
   let protein = 0;
   let calories = 0;
 
-  for (const turn of turns) {
+  const chronological = [...turns].reverse();
+  for (const turn of chronological) {
     if (!turn.parsed || istDayKey(turn.created_at) !== todayKey) continue;
     if (turn.parsed.kind === "workout") {
       const w = turn.parsed.weight !== null ? ` @ ${turn.parsed.weight}${turn.parsed.unit ?? "kg"}` : "";
-      workouts.push(`${turn.parsed.exercise} ${turn.parsed.sets}x${turn.parsed.reps}${w}`);
+      const entry = `${turn.parsed.sets}x${turn.parsed.reps}${w}`;
+      const existing = grouped.get(turn.parsed.exercise);
+      if (existing) {
+        existing.push(entry);
+      } else {
+        grouped.set(turn.parsed.exercise, [entry]);
+      }
     } else if (turn.parsed.kind === "food") {
       const totals = foodTotals(turn.parsed);
       protein += totals.protein;
@@ -79,13 +86,36 @@ export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): s
     }
   }
 
-  if (workouts.length === 0 && protein === 0 && calories === 0) {
+  if (grouped.size === 0 && protein === 0 && calories === 0) {
     return "No workouts or meals logged today yet. Text a set or meal to start!";
   }
 
-  const workoutPart = workouts.length > 0 ? `Today: ${workouts.join(", ")}.` : "Today: no sets yet.";
   const foodPart = `Food: ${protein}g protein, ${calories} kcal.`;
-  return clampReply(`${workoutPart} ${foodPart}`);
+  if (grouped.size === 0) {
+    return clampReply(`Today: no sets yet. ${foodPart}`);
+  }
+
+  const exerciseParts = Array.from(grouped.entries()).map(
+    ([exercise, sets]) => `${exercise} ${sets.join(", ")}.`,
+  );
+
+  const maxLen = 320;
+  let shown: string[] = [];
+  for (let i = 0; i < exerciseParts.length; i++) {
+    const candidate = `Today: ${[...shown, exerciseParts[i]].join(" ")} ${foodPart}`;
+    const remaining = exerciseParts.length - (i + 1);
+    const suffix = remaining > 0 ? ` +${remaining} more` : "";
+    if (candidate.length + suffix.length <= maxLen || shown.length === 0) {
+      shown.push(exerciseParts[i]!);
+    } else {
+      return `Today: ${shown.join(" ")} +${exerciseParts.length - shown.length} more ${foodPart}`.slice(
+        0,
+        maxLen,
+      );
+    }
+  }
+
+  return `Today: ${shown.join(" ")} ${foodPart}`.slice(0, maxLen);
 }
 
 export function buildProteinReply(turns: ChatTurnRow[], now: Date = new Date()): string {

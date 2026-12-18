@@ -115,46 +115,97 @@ function formatStarterPlanReply(goal?: "full body" | "upper lower" | "push pull 
   return `${day.name}: ${exercises}. Text your sets as you go.`;
 }
 
+function mapAiIntentToTurn(
+  aiIntent: Awaited<ReturnType<typeof classifyIntentWithGemini>>,
+): { parsed: ParsedMessage; reply: string } | null {
+  if (aiIntent.intent === "workout") {
+    const parsed: ParsedMessage = {
+      kind: "workout",
+      exercise: aiIntent.exercise,
+      sets: aiIntent.sets,
+      reps: aiIntent.reps,
+      weight: aiIntent.weight ?? null,
+      unit: aiIntent.unit ?? null,
+    };
+    const weightPart =
+      parsed.weight !== null ? ` ${parsed.weight}${parsed.unit ?? "kg"}` : "";
+    return {
+      parsed,
+      reply: `Logged ${parsed.exercise} ${parsed.sets}x${parsed.reps}${weightPart}.`,
+    };
+  }
+  if (aiIntent.intent === "food") {
+    const parsed: ParsedMessage = {
+      kind: "food",
+      items: [{ name: aiIntent.name, quantity: aiIntent.quantity ?? 1 }],
+      protein_grams: aiIntent.protein_grams,
+      calories: aiIntent.calories,
+    };
+    const proteinPart =
+      aiIntent.protein_grams !== undefined ? ` (${aiIntent.protein_grams}g protein)` : "";
+    return {
+      parsed,
+      reply: `Logged ${aiIntent.name}${proteinPart}.`,
+    };
+  }
+  if (aiIntent.intent === "query") {
+    const parsed: ParsedMessage =
+      aiIntent.query === "last"
+        ? { kind: "last", exercise: aiIntent.exercise ?? "" }
+        : { kind: aiIntent.query };
+    return { parsed, reply: "" };
+  }
+  if (aiIntent.intent === "plan") {
+    return {
+      parsed: { kind: "unknown" },
+      reply: formatStarterPlanReply(aiIntent.goal),
+    };
+  }
+  if (aiIntent.intent === "chat") {
+    return {
+      parsed: { kind: "unknown" },
+      reply: aiIntent.reply.slice(0, 300),
+    };
+  }
+  return null;
+}
+
+const NATURAL_TEXT_WORDS_RE =
+  /\b(had|ate|did|for|lunch|dinner|breakfast|maybe|some|how|what|should|plan)\b/i;
+
+function shouldPreferAiFirst(text: string): boolean {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return words.length > 6 || NATURAL_TEXT_WORDS_RE.test(text);
+}
+
 export async function processSpotterTurn(input: ProcessTurnInput): Promise<ProcessTurnResult> {
-  const initial = parseSpotterText(input.text);
-  let parsed = initial.parsed;
-  let finalReply = initial.reply;
+  let parsed: ParsedMessage;
+  let finalReply: string;
   let saved = true;
 
-  if (parsed.kind === "unknown") {
+  if (shouldPreferAiFirst(input.text)) {
     const aiIntent = await classifyIntentWithGemini(input.text);
-    if (aiIntent.intent === "workout") {
-      parsed = {
-        kind: "workout",
-        exercise: aiIntent.exercise,
-        sets: aiIntent.sets,
-        reps: aiIntent.reps,
-        weight: aiIntent.weight ?? null,
-        unit: aiIntent.unit ?? null,
-      };
-      const weightPart =
-        parsed.weight !== null ? ` ${parsed.weight}${parsed.unit ?? "kg"}` : "";
-      finalReply = `Logged ${parsed.exercise} ${parsed.sets}x${parsed.reps}${weightPart}.`;
-    } else if (aiIntent.intent === "food") {
-      parsed = {
-        kind: "food",
-        items: [{ name: aiIntent.name, quantity: aiIntent.quantity ?? 1 }],
-        protein_grams: aiIntent.protein_grams,
-        calories: aiIntent.calories,
-      };
-      const proteinPart =
-        aiIntent.protein_grams !== undefined ? ` (${aiIntent.protein_grams}g protein)` : "";
-      finalReply = `Logged ${aiIntent.name}${proteinPart}.`;
-    } else if (aiIntent.intent === "query") {
-      if (aiIntent.query === "last") {
-        parsed = { kind: "last", exercise: aiIntent.exercise ?? "" };
-      } else {
-        parsed = { kind: aiIntent.query };
+    const mapped = mapAiIntentToTurn(aiIntent);
+    if (mapped) {
+      parsed = mapped.parsed;
+      finalReply = mapped.reply;
+    } else {
+      const ruleResult = parseSpotterText(input.text);
+      parsed = ruleResult.parsed;
+      finalReply = ruleResult.reply;
+    }
+  } else {
+    const ruleResult = parseSpotterText(input.text);
+    parsed = ruleResult.parsed;
+    finalReply = ruleResult.reply;
+
+    if (parsed.kind === "unknown") {
+      const aiIntent = await classifyIntentWithGemini(input.text);
+      const mapped = mapAiIntentToTurn(aiIntent);
+      if (mapped) {
+        parsed = mapped.parsed;
+        finalReply = mapped.reply;
       }
-    } else if (aiIntent.intent === "plan") {
-      finalReply = formatStarterPlanReply(aiIntent.goal);
-    } else if (aiIntent.intent === "chat") {
-      finalReply = aiIntent.reply.slice(0, 300);
     }
   }
 

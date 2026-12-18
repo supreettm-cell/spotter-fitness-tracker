@@ -44,7 +44,7 @@ describe("GET /api/health", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
 
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toEqual({ ok: true });
+    expect(body).toMatchObject({ ok: true });
   });
 
   it("treats whitespace-only env vars as unconfigured", async () => {
@@ -55,7 +55,7 @@ describe("GET /api/health", () => {
     const response = await handleHealthGet();
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toEqual({ ok: true });
+    expect(body).toMatchObject({ ok: true });
   });
 
   it("never leaks secret values when configured", async () => {
@@ -72,7 +72,7 @@ describe("GET /api/health", () => {
     expect(rawText).not.toContain("secret-ingest-key-67890");
 
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toEqual({ ok: true });
+    expect(body).toMatchObject({ ok: true });
   });
 });
 

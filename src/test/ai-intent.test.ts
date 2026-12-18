@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { AiIntentSchema, classifyIntentWithGemini, stripEmptyFields } from "@/lib/ai-intent";
 import { DEMO_SENDER_HASH, processSpotterTurn } from "@/lib/text-turns";
+import { handleHealthGet } from "@/routes/api/health";
 
 function createMockDb(existingTurns: Array<Record<string, unknown>> = []) {
   const insertedRows: Array<Record<string, unknown>> = [];
@@ -190,5 +192,111 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(res.parsed).toEqual({ kind: "unknown" });
     expect(res.reply).toContain("squat 3x8 50kg");
+  });
+
+  it("strips null and empty string fields before zod validation", () => {
+    const raw = {
+      intent: "plan",
+      goal: "full body",
+      exercise: null,
+      sets: null,
+      reps: null,
+      weight: null,
+      unit: "",
+      name: "",
+      reply: null,
+      extra_field: "ignored",
+    };
+
+    const sanitized = stripEmptyFields(raw);
+    const parsed = AiIntentSchema.safeParse(sanitized);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({ intent: "plan", goal: "full body" });
+    }
+  });
+
+  it("model 404 falls back to gemini-2.5-flash", async () => {
+    process.env["GEMINI_MODEL"] = "gemini-nonexistent";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { status: "NOT_FOUND" } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ intent: "plan", goal: "full body" }) }],
+              },
+            },
+          ],
+        }),
+      });
+    globalThis.fetch = fetchMock;
+
+    const result = await classifyIntentWithGemini("workout plan");
+    expect(result).toEqual({ intent: "plan", goal: "full body" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-nonexistent");
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-2.5-flash");
+    const headers = (fetchMock.mock.calls[0]?.[1] as RequestInit)?.headers as Record<string, string>;
+    expect(headers["x-goog-api-key"]).toBe("test-gemini-key");
+    delete process.env["GEMINI_MODEL"];
+  });
+
+  it("long natural sentences go to AI first, short texts do not", async () => {
+    const fetchMock = mockGeminiResponse({
+      intent: "food",
+      name: "chicken biryani",
+      quantity: 1,
+      protein_grams: 30,
+    });
+    globalThis.fetch = fetchMock;
+    const { db } = createMockDb();
+
+    await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "squat 3x8 50kg",
+      db,
+    });
+    await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "chicken biryani 30p 700cal",
+      db,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "had chicken biryani for lunch, maybe 30g protein",
+      db,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("GET /api/health ai block has no secrets", async () => {
+    process.env["GEMINI_API_KEY"] = "super-secret-gemini-key-123";
+    const res = await handleHealthGet();
+    const body = (await res.json()) as {
+      ok: boolean;
+      ai: {
+        configured: boolean;
+        model: string;
+        lastStatus: number | null;
+        lastError: string | null;
+        lastSuccessAt: string | null;
+      };
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.ai.configured).toBe(true);
+    expect(typeof body.ai.model).toBe("string");
+    expect(JSON.stringify(body)).not.toContain("super-secret-gemini-key-123");
   });
 });

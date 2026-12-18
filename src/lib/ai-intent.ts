@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
 const GEMINI_TIMEOUT_MS = 8_000;
 const MAX_INPUT_CHARS = 500;
 
@@ -41,6 +42,50 @@ export const AiIntentSchema = z.discriminatedUnion("intent", [
 
 export type AiIntent = z.infer<typeof AiIntentSchema>;
 
+export interface AiDiagnostics {
+  configured: boolean;
+  model: string;
+  lastStatus: number | null;
+  lastError: string | null;
+  lastSuccessAt: string | null;
+}
+
+const aiState: {
+  lastStatus: number | null;
+  lastError: string | null;
+  lastSuccessAt: string | null;
+} = {
+  lastStatus: null,
+  lastError: null,
+  lastSuccessAt: null,
+};
+
+export function getAiDiagnostics(): AiDiagnostics {
+  const apiKey = (process.env["GEMINI_API_KEY"] ?? "").trim();
+  const model = (process.env["GEMINI_MODEL"] ?? "").trim() || DEFAULT_GEMINI_MODEL;
+  return {
+    configured: Boolean(apiKey),
+    model,
+    lastStatus: aiState.lastStatus,
+    lastError: aiState.lastError,
+    lastSuccessAt: aiState.lastSuccessAt,
+  };
+}
+
+export function stripEmptyFields(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return raw;
+  }
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value === null || value === "") {
+      continue;
+    }
+    cleaned[key] = value;
+  }
+  return cleaned;
+}
+
 const SYSTEM_PROMPT = `You are Spotter, a friendly, practical gym and nutrition texting buddy for college students (Indian hostel food friendly).
 Classify the user's message into strict JSON matching the schema.
 
@@ -76,72 +121,150 @@ const RESPONSE_SCHEMA = {
   required: ["intent"],
 };
 
+async function extractErrorStatusWord(response: Response): Promise<string> {
+  try {
+    const errBody = (await response.json()) as { error?: { status?: unknown } };
+    const statusWord = errBody?.error?.status;
+    if (typeof statusWord === "string" && statusWord.trim()) {
+      return statusWord.trim();
+    }
+  } catch {
+    // ignore non-JSON error body
+  }
+  return `HTTP_${response.status}`;
+}
+
+async function callGeminiOnce(
+  model: string,
+  apiKey: string,
+  cappedText: string,
+  signal: AbortSignal,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; errorWord: string }> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    signal,
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: SYSTEM_PROMPT }],
+      },
+      contents: [
+        {
+          role: "user",
+          parts: [{ text: cappedText }],
+        },
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: RESPONSE_SCHEMA,
+        temperature: 0.2,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errorWord = await extractErrorStatusWord(response);
+    return { ok: false, status: response.status, errorWord };
+  }
+
+  const data: unknown = await response.json();
+  return { ok: true, data };
+}
+
 export async function classifyIntentWithGemini(text: string): Promise<AiIntent> {
   const apiKey = (process.env["GEMINI_API_KEY"] ?? "").trim();
   if (!apiKey) {
     return { intent: "unknown" };
   }
 
-  const model = (process.env["GEMINI_MODEL"] ?? "").trim() || DEFAULT_GEMINI_MODEL;
+  const primaryModel = (process.env["GEMINI_MODEL"] ?? "").trim() || DEFAULT_GEMINI_MODEL;
+  const modelsToTry = [
+    primaryModel,
+    ...FALLBACK_MODELS.filter((m) => m !== primaryModel),
+  ];
+
   const cappedText = text.slice(0, MAX_INPUT_CHARS);
   const start = Date.now();
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_PROMPT }],
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: cappedText }],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: RESPONSE_SCHEMA,
-          temperature: 0.2,
-        },
-      }),
-    });
+    let responseData: unknown = null;
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const model = modelsToTry[i]!;
+      const result = await callGeminiOnce(model, apiKey, cappedText, controller.signal);
+      if (result.ok) {
+        aiState.lastStatus = 200;
+        aiState.lastError = null;
+        responseData = result.data;
+        break;
+      }
 
-    if (!response.ok) {
-      console.info("[ai-intent]", { intent: "unknown", latencyMs: Date.now() - start, success: false });
-      return { intent: "unknown" };
+      aiState.lastStatus = result.status;
+      aiState.lastError = result.errorWord;
+      console.error("[ai-intent]", {
+        status: result.status,
+        error: result.errorWord,
+        latencyMs: Date.now() - start,
+        success: false,
+      });
+
+      const isNotFound = result.status === 404 || result.errorWord === "NOT_FOUND";
+      if (!isNotFound || i === modelsToTry.length - 1) {
+        return { intent: "unknown" };
+      }
     }
 
-    const data = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const candidates = (
+      responseData as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      }
+    )?.candidates;
+    const rawJson = candidates?.[0]?.content?.parts?.[0]?.text;
     if (typeof rawJson !== "string") {
+      aiState.lastError = "bad_json";
       console.info("[ai-intent]", { intent: "unknown", latencyMs: Date.now() - start, success: false });
       return { intent: "unknown" };
     }
 
-    const parsedJson: unknown = JSON.parse(rawJson);
-    const validated = AiIntentSchema.safeParse(parsedJson);
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawJson);
+    } catch {
+      aiState.lastError = "bad_json";
+      console.info("[ai-intent]", { intent: "unknown", latencyMs: Date.now() - start, success: false });
+      return { intent: "unknown" };
+    }
+
+    const sanitized = stripEmptyFields(parsedJson);
+    const validated = AiIntentSchema.safeParse(sanitized);
     if (!validated.success) {
+      aiState.lastError = "schema_reject";
       console.info("[ai-intent]", { intent: "unknown", latencyMs: Date.now() - start, success: false });
       return { intent: "unknown" };
     }
 
+    aiState.lastSuccessAt = new Date().toISOString();
     console.info("[ai-intent]", {
       intent: validated.data.intent,
       latencyMs: Date.now() - start,
       success: true,
     });
     return validated.data;
-  } catch {
-    console.info("[ai-intent]", { intent: "unknown", latencyMs: Date.now() - start, success: false });
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === "AbortError";
+    aiState.lastStatus = null;
+    aiState.lastError = isTimeout ? "timeout" : "bad_json";
+    console.info("[ai-intent]", {
+      intent: "unknown",
+      error: aiState.lastError,
+      latencyMs: Date.now() - start,
+      success: false,
+    });
     return { intent: "unknown" };
   } finally {
     clearTimeout(timer);

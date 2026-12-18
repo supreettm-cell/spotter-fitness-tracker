@@ -267,6 +267,64 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
     }
   }
 
+  if (parsed.kind === "undo" || parsed.kind === "delete_last") {
+    const { data: recentRows, error: fetchErr } = await input.db
+      .from("chat_turns")
+      .select("id, parsed")
+      .eq("sender_hash", input.senderHash)
+      .eq("direction", "in")
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (fetchErr || !Array.isArray(recentRows)) {
+      finalReply = "Nothing to undo right now.";
+    } else {
+      const targetExercise = parsed.kind === "delete_last" ? parsed.exercise.toLowerCase() : null;
+      const match = (recentRows as Array<{ id: string; parsed: Record<string, unknown> | null }>).find(
+        (row) => {
+          const p = row.parsed;
+          if (!p || p["voided"] === true) return false;
+          if (targetExercise !== null) {
+            return (
+              p["kind"] === "workout" &&
+              typeof p["exercise"] === "string" &&
+              normalizeExerciseName(p["exercise"]).toLowerCase() === targetExercise
+            );
+          }
+          return p["kind"] === "workout" || p["kind"] === "food";
+        },
+      );
+
+      if (!match || !match.parsed) {
+        finalReply =
+          parsed.kind === "delete_last"
+            ? `No recent ${parsed.exercise} set to remove.`
+            : "Nothing to undo.";
+      } else {
+        const { error: updErr } = await input.db
+          .from("chat_turns")
+          .update({ parsed: { ...match.parsed, voided: true }, synced_at: null })
+          .eq("id", match.id);
+        if (updErr) {
+          logTextDbError("chat_turns.update.void", updErr);
+          finalReply = "Couldn't undo right now. Please try again.";
+        } else if (match.parsed["kind"] === "workout") {
+          const ex = String(match.parsed["exercise"] ?? "Workout");
+          const sets = Number(match.parsed["sets"] ?? 1);
+          const reps = Number(match.parsed["reps"] ?? 1);
+          const weight = match.parsed["weight"];
+          const unit = String(match.parsed["unit"] ?? "kg");
+          const weightPart = weight !== null && weight !== undefined ? ` @ ${weight}${unit}` : "";
+          finalReply = `Removed: ${ex} ${sets}x${reps}${weightPart}.`;
+        } else {
+          const items = (match.parsed["items"] as Array<{ name?: string }> | undefined) ?? [];
+          const label = items.map((i) => i.name).filter(Boolean).join(", ") || "food";
+          finalReply = `Removed: ${label}.`;
+        }
+      }
+    }
+  }
+
   const isDemoSender = input.senderHash.startsWith("u_demo");
 
   if (parsed.kind === "start" || parsed.kind === "link") {

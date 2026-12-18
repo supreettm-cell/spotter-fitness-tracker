@@ -401,4 +401,107 @@ describe("text-sync", () => {
       "weight_kg",
     ]);
   });
+
+  it("UNDO by text voids the last item, TODAY skips voided, and sync removes voided synced item", async () => {
+    const { addWorkoutRows, listAllWorkouts } = await import("@/lib/tracker-store");
+    const { processSpotterTurn } = await import("@/lib/text-turns");
+    const { syncTextedItems } = await import("@/lib/text-sync");
+    const ts = "2026-12-18T10:00:00.000Z";
+
+    // Seed an already-logged workout in local store
+    await addWorkoutRows("local", [
+      { exercise_name: "Bench press", sets: 1, reps: 10, weight_kg: 40, created_at: ts },
+    ]);
+
+    const storedTurns: Array<Record<string, unknown>> = [
+      {
+        id: "t-bench",
+        sender_hash: "u_alice",
+        direction: "in",
+        body: "bench 1x10 40kg",
+        parsed: {
+          kind: "workout",
+          exercise: "Bench press",
+          sets: 1,
+          reps: 10,
+          weight: 40,
+          unit: "kg",
+        },
+        created_at: ts,
+        synced_at: ts,
+      },
+    ];
+
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: () => ({
+                  gte: async () => ({ data: storedTurns, error: null }),
+                  then: (resolve: (v: { data: Array<Record<string, unknown>>; error: null }) => void) =>
+                    resolve({ data: storedTurns, error: null }),
+                }),
+              }),
+            }),
+          }),
+        }),
+        update: (patch: Record<string, unknown>) => ({
+          eq: async (_col: string, id: string) => {
+            const target = storedTurns.find((t) => t["id"] === id);
+            if (target) Object.assign(target, patch);
+            return { error: null };
+          },
+        }),
+        insert: async () => ({ error: null }),
+      }),
+    } as unknown as Parameters<typeof processSpotterTurn>[0]["db"];
+
+    const undoRes = await processSpotterTurn({
+      senderHash: "u_alice",
+      text: "UNDO",
+      db,
+    });
+    expect(undoRes.reply).toBe("Removed: Bench press 1x10 @ 40kg.");
+    expect((storedTurns[0]?.["parsed"] as { voided?: boolean })?.voided).toBe(true);
+
+    const todayRes = await processSpotterTurn({
+      senderHash: "u_alice",
+      text: "TODAY",
+      db,
+    });
+    expect(todayRes.reply).not.toContain("Bench press");
+
+    // Sync removes the voided synced item from local store
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/text-sync/ack")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          items: [],
+          voided: [
+            {
+              id: "t-bench",
+              kind: "workout",
+              parsed: storedTurns[0]?.["parsed"],
+              created_at: ts,
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await syncTextedItems("local", "ABC234");
+      const remaining = await listAllWorkouts("local");
+      expect(remaining).toHaveLength(0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

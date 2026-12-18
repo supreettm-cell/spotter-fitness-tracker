@@ -144,16 +144,54 @@ function LogPage() {
     },
     onError: (error) => toast.error(error.message),
   });
+  function showUndoToast(label: string, deletedRows: Workout[]) {
+    if (deletedRows.length === 0) return;
+    toast.success(label, {
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          add.mutate(
+            deletedRows.map((r) => ({
+              exercise_name: r.exercise_name,
+              sets: r.sets,
+              reps: r.reps,
+              weight_kg: r.weight_kg,
+              created_at: r.created_at,
+            })),
+          );
+        },
+      },
+    });
+  }
+
   const remove = useMutation({
     mutationFn: (id: string) => deleteWorkout(mode, id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["workouts"] }),
+    onSuccess: (_data, id) => {
+      const deleted = rows.filter((r) => r.id === id);
+      showUndoToast("Set deleted", deleted);
+      void qc.invalidateQueries({ queryKey: ["workouts"] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const removeExercise = useMutation({
+    mutationFn: (ids: string[]) => deleteWorkouts(mode, ids),
+    onSuccess: (_data, ids) => {
+      const idSet = new Set(ids);
+      const deleted = rows.filter((r) => idSet.has(r.id));
+      showUndoToast("Exercise deleted", deleted);
+      void qc.invalidateQueries({ queryKey: ["workouts"] });
+    },
     onError: (error) => toast.error(error.message),
   });
 
   const removeDay = useMutation({
     mutationFn: (ids: string[]) => deleteWorkouts(mode, ids),
-    onSuccess: () => {
-      toast.success("Workout deleted");
+    onSuccess: (_data, ids) => {
+      const idSet = new Set(ids);
+      const deleted = rows.filter((r) => idSet.has(r.id));
+      showUndoToast("Workout deleted", deleted);
       void qc.invalidateQueries({ queryKey: ["workouts"] });
     },
     onError: (error) => toast.error(error.message),
@@ -304,6 +342,37 @@ function LogPage() {
                       </p>
                     )}
                   </button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete exercise ${name}`}
+                        title="Delete exercise"
+                        className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          All {sets.length} {sets.length === 1 ? "set" : "sets"} of {name} for {dayLabel(day)} will be removed.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => removeExercise.mutate(Array.from(new Set(sets.map((s) => s.rowId))))}
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                          Delete exercise
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                   <Button
                     type="button"
                     variant="ghost"
@@ -321,14 +390,26 @@ function LogPage() {
                     {sets.map((s, idx) => (
                       <div
                         key={`${s.rowId}-${idx}`}
-                        className="flex items-center justify-between rounded-xl bg-background/50 px-3 py-1.5 text-sm"
+                        className="flex items-center justify-between gap-2 rounded-xl bg-background/50 px-3 py-1.5 text-sm"
                       >
                         <span className="text-xs font-semibold tracking-wide text-muted-foreground">
                           Set {idx + 1}
                         </span>
-                        <span className="font-semibold tabular-nums text-foreground">
-                          {s.weight_kg} kg × {s.reps}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold tabular-nums text-foreground">
+                            {s.weight_kg} kg × {s.reps}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Delete ${name} set ${idx + 1}`}
+                            onClick={() => remove.mutate(s.rowId)}
+                            className="size-7 text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>

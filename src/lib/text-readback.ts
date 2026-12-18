@@ -171,5 +171,7 @@ export async function fetchSenderTurns(
 
   const { data, error } = await query;
   if (error || !Array.isArray(data)) return [];
-  return data as ChatTurnRow[];
+  return (data as ChatTurnRow[]).filter(
+    (row) => (row.parsed as { voided?: boolean } | null)?.voided !== true,
+  );
 }

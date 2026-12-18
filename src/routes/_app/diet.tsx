@@ -92,7 +92,30 @@ function DietPage() {
 
   const removeMeal = useMutation({
     mutationFn: (id: string) => deleteMeal(mode, id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: mealsKey }),
+    onSuccess: (_data, id) => {
+      const deleted = meals.data?.find((m) => m.id === id);
+      if (deleted) {
+        toast.success("Meal deleted", {
+          duration: 5000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void addMeal(
+                mode,
+                {
+                  meal_name: deleted.meal_name,
+                  protein_grams: deleted.protein_grams,
+                  calories: deleted.calories,
+                  created_at: deleted.created_at,
+                },
+                deleted.created_at,
+              ).then(() => qc.invalidateQueries({ queryKey: ["meals"] }));
+            },
+          },
+        });
+      }
+      void qc.invalidateQueries({ queryKey: ["meals"] });
+    },
     onError: (error) => toast.error(error.message),
   });
 

@@ -76,9 +76,9 @@ export async function handleTextSyncGet(
     return Response.json({ error: "Failed to load unsynced turns" }, { status: 500 });
   }
 
-  const items = (turns ?? [])
+  const mapped = (turns ?? [])
     .map((row) => {
-      const parsed = row.parsed as { kind?: unknown } | null;
+      const parsed = row.parsed as { kind?: unknown; voided?: unknown } | null;
       const kind = parsed && typeof parsed === "object" ? String(parsed.kind ?? "") : "";
       if (kind !== "workout" && kind !== "food") {
         return null;
@@ -88,11 +88,15 @@ export async function handleTextSyncGet(
         kind,
         parsed: row.parsed,
         created_at: row.created_at,
+        voided: parsed?.voided === true,
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
 
-  return Response.json({ items }, { status: 200 });
+  const items = mapped.filter((item) => !item.voided).map(({ voided: _v, ...rest }) => rest);
+  const voided = mapped.filter((item) => item.voided).map(({ voided: _v, ...rest }) => rest);
+
+  return Response.json({ items, voided }, { status: 200 });
 }
 
 export const Route = createFileRoute("/api/text-sync")({

@@ -1,4 +1,12 @@
-import { addMeal, addWorkoutRows, type TrackerMode } from "@/lib/tracker-store";
+import {
+  addMeal,
+  addWorkoutRows,
+  deleteMeal,
+  deleteWorkouts,
+  listAllWorkouts,
+  listMealsSince,
+  type TrackerMode,
+} from "@/lib/tracker-store";
 
 export const LINK_CODE_STORAGE_KEY = "spotter:text-link-code";
 
@@ -94,13 +102,54 @@ async function runSyncTextedItems(
     return { syncedCount: 0, invalidCode: false, failed: true };
   }
 
-  const data = (await res.json()) as { items?: SyncTurnItem[] };
+  const data = (await res.json()) as { items?: SyncTurnItem[]; voided?: SyncTurnItem[] };
   const items = Array.isArray(data.items) ? data.items : [];
-  if (items.length === 0) {
+  const voided = Array.isArray(data.voided) ? data.voided : [];
+  if (items.length === 0 && voided.length === 0) {
     return { syncedCount: 0, invalidCode: false };
   }
 
   let syncedCount = 0;
+
+  for (const v of voided) {
+    try {
+      if (v.kind === "workout") {
+        const p = v.parsed as SyncWorkoutParsed;
+        const rawWeight = p.weight ?? 0;
+        const weightKg =
+          p.unit === "lb" ? Math.round(rawWeight * 0.453592 * 10) / 10 : rawWeight;
+        const reps = Math.max(1, p.reps || 1);
+        const exerciseName = p.exercise || "Workout";
+        const allWorkouts = await listAllWorkouts(mode);
+        const matchingIds = allWorkouts
+          .filter(
+            (w) =>
+              w.created_at === v.created_at &&
+              w.exercise_name === exerciseName &&
+              w.reps === reps &&
+              w.weight_kg === Math.max(0, weightKg),
+          )
+          .map((w) => w.id);
+        if (matchingIds.length > 0) {
+          await deleteWorkouts(mode, matchingIds);
+        }
+      } else if (v.kind === "food") {
+        const meals = await listMealsSince(mode, v.created_at);
+        for (const m of meals) {
+          if (m.created_at === v.created_at) {
+            await deleteMeal(mode, m.id);
+          }
+        }
+      }
+      await fetch("/api/text-sync/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, ids: [v.id] }),
+      });
+    } catch {
+      return { syncedCount, invalidCode: false, failed: true };
+    }
+  }
 
   for (const item of items) {
     try {

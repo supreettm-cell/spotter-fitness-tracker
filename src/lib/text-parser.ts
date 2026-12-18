@@ -24,6 +24,8 @@ export type ParsedMessage =
       calories?: number | undefined;
     }
   | { kind: "plan"; goal: string }
+  | { kind: "undo" }
+  | { kind: "delete_last"; exercise: string }
   | { kind: "unknown" };
 
 export interface ParseResult {
@@ -251,6 +253,18 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   if (/^help$/i.test(text)) {
     return { parsed: { kind: "help" }, reply: HELP_TEXT };
+  }
+
+  if (/^undo$/i.test(text)) {
+    return { parsed: { kind: "undo" }, reply: "Undoing last item..." };
+  }
+
+  const deleteLastMatch = text.match(/^delete\s+last\s+(.+)$/i);
+  if (deleteLastMatch) {
+    return {
+      parsed: { kind: "delete_last", exercise: normalizeExerciseName(deleteLastMatch[1] ?? "") },
+      reply: "Removing last set...",
+    };
   }
 
   const naturalWorkout = parseNaturalWorkout(text);

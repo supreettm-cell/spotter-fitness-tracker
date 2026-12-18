@@ -66,29 +66,11 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signup" && guestUser?.is_anonymous) {
-        const { error: emailErr } = await supabase.auth.updateUser(
-          { email: parsed.data.email },
+        const { error } = await supabase.auth.updateUser(
+          { email: parsed.data.email, password: parsed.data.password },
           { emailRedirectTo: window.location.origin + "/log" },
         );
-        if (emailErr) throw emailErr;
-
-        const { error: pwErr } = await supabase.auth.updateUser({
-          password: parsed.data.password,
-        });
-        if (pwErr) {
-          if (/reauth|current password/i.test(pwErr.message)) {
-            const _guestId = guestUser.id;
-            void _guestId;
-            await supabase.auth.signOut();
-            const { error: signUpErr } = await supabase.auth.signUp({
-              ...parsed.data,
-              options: { emailRedirectTo: window.location.origin + "/log" },
-            });
-            if (signUpErr) throw signUpErr;
-          } else {
-            throw pwErr;
-          }
-        }
+        if (error) throw error;
         toast.success("Account created");
         await navigate({ to: "/log", replace: true });
       } else if (mode === "signup") {
@@ -113,7 +95,9 @@ function AuthPage() {
       if (/weak.?password|at least 6/i.test(msg)) {
         toast.error("Use at least 6 characters");
       } else if (/already registered|already exists|user_already_exists/i.test(msg)) {
-        setMode("login");
+        if (!(mode === "signup" && guestUser?.is_anonymous)) {
+          setMode("login");
+        }
         toast.error("Account exists, log in instead");
       } else if (/rate limit|too many/i.test(msg)) {
         toast.error("Too many tries, wait a minute");

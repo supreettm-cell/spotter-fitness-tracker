@@ -102,6 +102,12 @@ async function sendLinqMessage(
       if (response.ok) {
         return true;
       }
+      const body = await response.text().catch(() => "");
+      console.warn("[linq-webhook] send failed", {
+        webhookId,
+        status: response.status,
+        body: body.slice(0, 500),
+      });
     } catch {
       // Retry once on network/timeout error
     }
@@ -126,7 +132,13 @@ export async function handleLinqWebhookPost(
   const webhookTimestamp = request.headers.get("webhook-timestamp");
   const webhookSignature = request.headers.get("webhook-signature");
 
+  console.log("[linq-webhook] received", { webhookId });
+
   if (!isFreshTimestamp(webhookTimestamp, deps.nowSeconds)) {
+    console.warn("[linq-webhook] signature failed", {
+      webhookId,
+      reason: "stale_or_missing_timestamp",
+    });
     return Response.json({ error: "Stale or missing webhook timestamp" }, { status: 401 });
   }
 
@@ -137,6 +149,10 @@ export async function handleLinqWebhookPost(
     secret,
   );
   if (!validSig || !webhookId) {
+    console.warn("[linq-webhook] signature failed", {
+      webhookId,
+      reason: "invalid_signature",
+    });
     return Response.json({ error: "Invalid webhook signature" }, { status: 401 });
   }
 
@@ -197,6 +213,7 @@ export async function handleLinqWebhookPost(
 
   inFlightWebhooks.add(dedupeId);
   const work = (async () => {
+    let replySent = false;
     try {
       const senderHash = hashSender(phone);
       const dbReadStart = Date.now();
@@ -261,6 +278,7 @@ export async function handleLinqWebhookPost(
       const sendMs = Date.now() - sendStart;
 
       if (accepted) {
+        replySent = true;
         await recordOutgoingTurn({
           senderHash,
           reply,
@@ -277,6 +295,12 @@ export async function handleLinqWebhookPost(
         aiMs,
         sendMs,
       });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("[linq-webhook] failed", { webhookId, message });
+      if (!replySent) {
+        await sendLinqMessage(chatId, HELP_SHORT, webhookId, deps.fetchFn).catch(() => false);
+      }
     } finally {
       inFlightWebhooks.delete(dedupeId);
     }

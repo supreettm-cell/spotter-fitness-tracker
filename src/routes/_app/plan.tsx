@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { clearActiveWorkoutSession } from "@/lib/workout-session";
 import { useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -60,6 +61,7 @@ function PlanPage() {
   const activate = useMutation({
     mutationFn: (input: PlanInput) => activatePlan(mode, input),
     onSuccess: () => {
+      clearActiveWorkoutSession(user?.id);
       setChoosing(false);
       setCreating(false);
       setDraft(null);
@@ -72,6 +74,7 @@ function PlanPage() {
   const save = useMutation({
     mutationFn: (input: { id: string; plan: PlanInput }) => updatePlan(mode, input.id, input.plan),
     onSuccess: () => {
+      clearActiveWorkoutSession(user?.id);
       setDraft(null);
       toast.success("Plan updated");
       void qc.invalidateQueries({ queryKey: ["user_plans"] });
@@ -417,7 +420,7 @@ function AddExercise({ dayName, onAdd }: { dayName: string; onAdd: (exercise: Pl
 
   return (
     <form onSubmit={submit} className="space-y-2 border-t border-border/60 pt-3">
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="flex flex-wrap gap-1.5 pb-1">
         {([...MUSCLE_GROUPS, "Custom"] as const).map((group) => (
           <button
             key={group}

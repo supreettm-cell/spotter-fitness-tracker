@@ -147,7 +147,7 @@ function LogPage() {
   function showUndoToast(label: string, deletedRows: Workout[]) {
     if (deletedRows.length === 0) return;
     toast.success(label, {
-      duration: 5000,
+      duration: 6000,
       action: {
         label: "Undo",
         onClick: () => {
@@ -167,34 +167,70 @@ function LogPage() {
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteWorkout(mode, id),
-    onSuccess: (_data, id) => {
-      const deleted = rows.filter((r) => r.id === id);
-      showUndoToast("Set deleted", deleted);
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ["workouts"] });
+      const prev = qc.getQueriesData<Workout[]>({ queryKey: ["workouts"] });
+      qc.setQueriesData<Workout[]>({ queryKey: ["workouts"] }, (old) =>
+        old ? old.filter((r) => r.id !== id) : old,
+      );
+      return { prev, deleted: rows.filter((r) => r.id === id) };
+    },
+    onSuccess: (_data, _id, ctx) => {
+      if (ctx?.deleted) showUndoToast("Set deleted", ctx.deleted);
       void qc.invalidateQueries({ queryKey: ["workouts"] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error, _id, ctx) => {
+      if (ctx?.prev) {
+        for (const [key, data] of ctx.prev) qc.setQueryData(key, data);
+      }
+      toast.error(error.message);
+    },
   });
 
   const removeExercise = useMutation({
     mutationFn: (ids: string[]) => deleteWorkouts(mode, ids),
-    onSuccess: (_data, ids) => {
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: ["workouts"] });
       const idSet = new Set(ids);
-      const deleted = rows.filter((r) => idSet.has(r.id));
-      showUndoToast("Exercise deleted", deleted);
+      const prev = qc.getQueriesData<Workout[]>({ queryKey: ["workouts"] });
+      qc.setQueriesData<Workout[]>({ queryKey: ["workouts"] }, (old) =>
+        old ? old.filter((r) => !idSet.has(r.id)) : old,
+      );
+      return { prev, deleted: rows.filter((r) => idSet.has(r.id)) };
+    },
+    onSuccess: (_data, _ids, ctx) => {
+      if (ctx?.deleted) showUndoToast("Exercise deleted", ctx.deleted);
       void qc.invalidateQueries({ queryKey: ["workouts"] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error, _ids, ctx) => {
+      if (ctx?.prev) {
+        for (const [key, data] of ctx.prev) qc.setQueryData(key, data);
+      }
+      toast.error(error.message);
+    },
   });
 
   const removeDay = useMutation({
     mutationFn: (ids: string[]) => deleteWorkouts(mode, ids),
-    onSuccess: (_data, ids) => {
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: ["workouts"] });
       const idSet = new Set(ids);
-      const deleted = rows.filter((r) => idSet.has(r.id));
-      showUndoToast("Workout deleted", deleted);
+      const prev = qc.getQueriesData<Workout[]>({ queryKey: ["workouts"] });
+      qc.setQueriesData<Workout[]>({ queryKey: ["workouts"] }, (old) =>
+        old ? old.filter((r) => !idSet.has(r.id)) : old,
+      );
+      return { prev, deleted: rows.filter((r) => idSet.has(r.id)) };
+    },
+    onSuccess: (_data, _ids, ctx) => {
+      if (ctx?.deleted) showUndoToast("Workout deleted", ctx.deleted);
       void qc.invalidateQueries({ queryKey: ["workouts"] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error, _ids, ctx) => {
+      if (ctx?.prev) {
+        for (const [key, data] of ctx.prev) qc.setQueryData(key, data);
+      }
+      toast.error(error.message);
+    },
   });
 
   function copyPreviousWorkout() {
@@ -298,15 +334,19 @@ function LogPage() {
       {!ready || isLoading ? (
         <CenteredSpinner />
       ) : dayRows.length === 0 ? (
-        <div className="space-y-4">
-          <EmptyState icon={<Dumbbell className="size-8" />} title="No sets logged" hint="Start fresh or repeat your last session." />
-          <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
-            <Play className="size-5" /> Start workout
-          </Button>
-          <Button variant="secondary" onClick={copyPreviousWorkout} disabled={add.isPending} className="h-12 w-full rounded-xl text-base font-bold">
-            {add.isPending ? <Spinner className="size-5" /> : <><RotateCcw className="size-5" /> Repeat last workout</>}
-          </Button>
-        </div>
+        activeSession ? null : (
+          <div className="space-y-4">
+            <EmptyState icon={<Dumbbell className="size-8" />} title="No sets logged" hint="Start fresh or repeat your last session." />
+            <Button onClick={() => setScreen({ kind: "picker" })} className="h-12 w-full rounded-xl text-base font-bold shadow-glow">
+              <Play className="size-5" /> Start workout
+            </Button>
+            {previousDayKey(rows, selectedKey) && (
+              <Button variant="secondary" onClick={copyPreviousWorkout} disabled={add.isPending} className="h-12 w-full rounded-xl text-base font-bold">
+                {add.isPending ? <Spinner className="size-5" /> : <><RotateCcw className="size-5" /> Repeat last workout</>}
+              </Button>
+            )}
+          </div>
+        )
       ) : (
         <div className="space-y-3 pb-4">
           {[...byExercise.entries()].map(([name, list]) => {

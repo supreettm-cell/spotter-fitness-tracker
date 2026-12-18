@@ -18,6 +18,7 @@ import {
   addMeal,
   DEFAULT_PROTEIN_GOAL,
   deleteMeal,
+  type Meal,
   getProteinGoal,
   listTodayMeals,
   saveProteinGoal,
@@ -92,11 +93,20 @@ function DietPage() {
 
   const removeMeal = useMutation({
     mutationFn: (id: string) => deleteMeal(mode, id),
-    onSuccess: (_data, id) => {
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ["meals"] });
+      const prev = qc.getQueriesData<Meal[]>({ queryKey: ["meals"] });
       const deleted = meals.data?.find((m) => m.id === id);
+      qc.setQueriesData<Meal[]>({ queryKey: ["meals"] }, (old) =>
+        old ? old.filter((m) => m.id !== id) : old,
+      );
+      return { prev, deleted };
+    },
+    onSuccess: (_data, _id, ctx) => {
+      const deleted = ctx?.deleted;
       if (deleted) {
         toast.success("Meal deleted", {
-          duration: 5000,
+          duration: 6000,
           action: {
             label: "Undo",
             onClick: () => {
@@ -116,7 +126,12 @@ function DietPage() {
       }
       void qc.invalidateQueries({ queryKey: ["meals"] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error, _id, ctx) => {
+      if (ctx?.prev) {
+        for (const [key, data] of ctx.prev) qc.setQueryData(key, data);
+      }
+      toast.error(error.message);
+    },
   });
 
   function onSaveGoal(event: FormEvent) {

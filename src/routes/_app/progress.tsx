@@ -82,21 +82,34 @@ function Page() {
 }
 
 function WeekChart({ title, data, dataKey, unit, goal }: { title: string; data: object[]; dataKey: string; unit: string; goal?: number | undefined }) {
+  const hasData = data.some((d) => Number((d as Record<string, unknown>)[dataKey] ?? 0) > 0);
+  const minMax = goal ?? (unit === "kcal" ? 500 : undefined);
   return (
     <section className="space-y-4 rounded-3xl bg-card p-5">
       <h2 className="text-lg font-bold">{title}</h2>
-      <div className="h-56">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ left: -16, right: 8, top: 16 }}>
-            <CartesianGrid stroke="var(--border)" vertical={false} />
-            <XAxis dataKey="label" {...axis} />
-            <YAxis {...axis} width={56} {...(goal ? { domain: [0, (max: number) => Math.max(max, goal)] as [number, (max: number) => number] } : {})} />
-            <Tooltip {...tooltip} cursor={{ fill: "var(--muted)" }} formatter={(v) => [`${v} ${unit}`, title.split(" ")[0]]} />
-            <Bar isAnimationActive={false} dataKey={dataKey} fill="#84CC16" radius={[8, 8, 0, 0]} />
-            {goal ? <ReferenceLine y={goal} stroke="var(--foreground)" strokeDasharray="6 4" label={{ value: `Goal ${goal}g`, fill: "var(--foreground)", fontSize: 12, position: "insideTopRight" }} /> : null}
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      {!hasData ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          No {dataKey} logged in the last 7 days.
+        </p>
+      ) : (
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ left: -16, right: 8, top: 16 }}>
+              <CartesianGrid stroke="var(--border)" vertical={false} />
+              <XAxis dataKey="label" {...axis} />
+              <YAxis
+                {...axis}
+                width={64}
+                tickFormatter={(v) => `${v} ${unit}`}
+                {...(minMax ? { domain: [0, (max: number) => Math.max(max, minMax)] as [number, (max: number) => number] } : {})}
+              />
+              <Tooltip {...tooltip} cursor={{ fill: "var(--muted)" }} formatter={(v) => [`${v} ${unit}`, title.split(" ")[0]]} />
+              <Bar isAnimationActive={false} dataKey={dataKey} fill="#84CC16" radius={[8, 8, 0, 0]} />
+              {goal ? <ReferenceLine y={goal} stroke="var(--foreground)" strokeDasharray="6 4" label={{ value: `Goal ${goal}g`, fill: "var(--foreground)", fontSize: 12, position: "insideTopRight" }} /> : null}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </section>
   );
 }

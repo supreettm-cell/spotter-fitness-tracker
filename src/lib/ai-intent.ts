@@ -216,10 +216,7 @@ export async function classifyIntentWithGemini(text: string): Promise<AiIntent> 
       const isNotFound = result.status === 404 || result.errorWord === "NOT_FOUND";
       const isBusy =
         result.status === 503 || result.errorWord === "UNAVAILABLE" || result.status === 429;
-      if (isBusy) {
-        return { intent: "unknown" };
-      }
-      if (!isNotFound || i === modelsToTry.length - 1) {
+      if ((!isNotFound && !isBusy) || i === modelsToTry.length - 1) {
         return { intent: "unknown" };
       }
     }

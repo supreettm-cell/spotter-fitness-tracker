@@ -317,12 +317,34 @@ describe("AI fallback for natural texts (Gemini)", () => {
     expect(res.reply).toContain("squat 3x8 50kg");
   });
 
-  it("503 UNAVAILABLE does not retry and falls back to rule-based reply", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      status: 503,
-      json: async () => ({ error: { status: "UNAVAILABLE" } }),
-    });
+  it("503 UNAVAILABLE on primary falls back to the second model", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ error: { status: "UNAVAILABLE" } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: "chat",
+                      reply: "Try 3x8 goblet squats, 3x10 push-ups, and 3x10 rows.",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      });
     globalThis.fetch = fetchMock;
     const { db } = createMockDb();
 
@@ -332,8 +354,75 @@ describe("AI fallback for natural texts (Gemini)", () => {
       db,
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-3.6-flash");
     expect(res.parsed).toEqual({ kind: "unknown" });
+    expect(res.reply).toContain("goblet squats");
+  });
+
+  it("natural questions do not log as food and get useful offline replies when AI is down", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: { status: "UNAVAILABLE" } }),
+    });
+    const { db } = createMockDb();
+
+    const hostelRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "Wht should eat I'm a hostel student for high protein",
+      db,
+    });
+    expect(hostelRes.parsed.kind).not.toBe("food");
+    expect(hostelRes.reply).toContain("Hostel protein:");
+
+    const dietTodayRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "Wht is the diet today",
+      db,
+    });
+    expect(dietTodayRes.parsed).toEqual({ kind: "today" });
+    expect(dietTodayRes.reply.toLowerCase()).toContain("today");
+  });
+
+  it("short structured food and workout logs still use rules", async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+    const { db } = createMockDb();
+
+    const eggsRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "2 eggs 12p",
+      db,
+    });
+    expect(eggsRes.parsed.kind).toBe("food");
+
+    const squatRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "squat 3x8 60kg",
+      db,
+    });
+    expect(squatRes.parsed).toMatchObject({
+      kind: "workout",
+      exercise: "Squat",
+      sets: 3,
+      reps: 8,
+      weight: 60,
+      unit: "kg",
+    });
+
+    const biryaniRes = await processSpotterTurn({
+      senderHash: DEMO_SENDER_HASH,
+      text: "chicken biryani 30p 700cal",
+      db,
+    });
+    expect(biryaniRes.parsed).toMatchObject({
+      kind: "food",
+      protein_grams: 30,
+      calories: 700,
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("AI food keeps macros and fills missing from lookup", async () => {

@@ -523,6 +523,13 @@ export function parseSpotterText(rawText: string): ParseResult {
         };
       }
 
+      if (totals.protein === 0 && totals.calories === 0 && !FOOD_WORDS_RE.test(cleanedText)) {
+        return {
+          parsed: { kind: "unknown" },
+          reply: `Couldn't parse that. ${HELP_SHORT}`,
+        };
+      }
+
       const summary = items
         .map((item) =>
           item.unit ? `${item.quantity}${item.unit} ${item.name}` : `${item.quantity} ${item.name}`,

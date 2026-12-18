@@ -193,13 +193,20 @@ function mapAiIntentToTurn(
 const NATURAL_TEXT_WORDS_RE =
   /\b(had|ate|did|for|lunch|dinner|breakfast|maybe|some|how|what|why|should|can|is|does|plan)\b/i;
 
+const QUESTION_WORDS_RE =
+  /\b(how|hw|what|wht|wat|whats|why|should|shud|can|is|does|which|suggest|tell me|give me|diet|plan|eat)\b/i;
+
 function shouldPreferAiFirst(text: string): boolean {
   const trimmed = text.trim();
   const words = trimmed.split(/\s+/).filter(Boolean);
-  return words.length > 6 || trimmed.endsWith("?") || NATURAL_TEXT_WORDS_RE.test(trimmed);
+  const hasNumberUnit = /\b\d+(?:\.\d+)?\s*(?:x\d+|kg|lbs?|g|p|k?cal)\b/i.test(trimmed);
+  return (
+    trimmed.endsWith("?") ||
+    (words.length > 6 && !hasNumberUnit) ||
+    QUESTION_WORDS_RE.test(trimmed) ||
+    NATURAL_TEXT_WORDS_RE.test(trimmed)
+  );
 }
-
-const QUESTION_WORDS_RE = /\b(how|what|why|should|can|is|does)\b/i;
 
 function isQuestionText(text: string): boolean {
   const trimmed = text.trim();
@@ -213,11 +220,15 @@ function isQuestionText(text: string): boolean {
 
 function builtInQuestionTip(text: string): string | null {
   const lower = text.toLowerCase();
-  if (/\b(what should i train today|what's next|whats next|next workout)\b/.test(lower)) {
+  if (/\b(what should i train|workout today|what's next|whats next|next workout)\b/.test(lower)) {
     return formatStarterPlanReply();
   }
-  if (/\bprotein\b/.test(lower) && /\b(hostel|mess|hit|cheap|get|eat)\b/.test(lower)) {
-    return "Hostel protein: eggs (6g each), dal (9g a bowl), paneer (18g per 100g), milk (8g a glass), soya chunks (26g per 50g), whey if you can. Aim for 1.6g per kg of bodyweight.";
+  if (
+    /\b(wht|what|wat)\s+(should|shud)\s+(?:i\s+)?eat\b/.test(lower) ||
+    /\b(high protein|hostel diet)\b/.test(lower) ||
+    (/\bprotein\b/.test(lower) && /\b(hostel|mess|hit|cheap|get|eat)\b/.test(lower))
+  ) {
+    return "Hostel protein: eggs (6g each), dal (9g a bowl), paneer (18g per 100g), milk (8g a glass), soya chunks (26g per 50g), curd, chana, whey if you can. Aim for 1.6g per kg of bodyweight.";
   }
   if (/\b(sets?|reps?)\b/.test(lower)) {
     return "For muscle & strength: 3-4 sets of 6-12 reps per exercise, 2-3 hard exercises per muscle, 90s-2m rest.";
@@ -272,6 +283,10 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   finalReply = ruleResult.reply;
   const parseMs = Date.now() - parseStart;
 
+  if ((parsed.kind === "food" || parsed.kind === "workout") && shouldPreferAiFirst(input.text)) {
+    parsed = { kind: "unknown" };
+  }
+
   if (parsed.kind === "unknown") {
     const aiStart = Date.now();
     const aiIntent = await classifyIntentWithGemini(input.text);
@@ -281,8 +296,15 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
       parsed = mapped.parsed;
       finalReply = mapped.reply;
     } else if (isQuestionText(input.text)) {
-      parsed = { kind: "unknown" };
-      finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
+      if (/\b(diet|eat)\b.*\btoday\b|\btoday\b.*\b(diet|eat)\b/i.test(input.text)) {
+        parsed = { kind: "today" };
+      } else {
+        parsed = { kind: "unknown" };
+        finalReply = builtInQuestionTip(input.text) ?? HELP_SHORT;
+      }
+    } else if (ruleResult.parsed.kind === "workout") {
+      parsed = ruleResult.parsed;
+      finalReply = ruleResult.reply;
     }
   }
 

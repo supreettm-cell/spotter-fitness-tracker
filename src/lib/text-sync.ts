@@ -5,6 +5,7 @@ import {
   deleteWorkouts,
   listAllWorkouts,
   listMealsSince,
+  saveProteinGoal,
   type TrackerMode,
 } from "@/lib/tracker-store";
 
@@ -49,10 +50,15 @@ interface SyncFoodParsed {
   calories?: number;
 }
 
+interface SyncGoalParsed {
+  kind: "goal";
+  grams: number;
+}
+
 interface SyncTurnItem {
   id: string;
-  kind: "workout" | "food";
-  parsed: SyncWorkoutParsed | SyncFoodParsed;
+  kind: "workout" | "food" | "goal";
+  parsed: SyncWorkoutParsed | SyncFoodParsed | SyncGoalParsed;
   created_at: string;
 }
 
@@ -135,7 +141,12 @@ async function runSyncTextedItems(
 
   for (const item of items) {
     try {
-      if (item.kind === "workout") {
+      if (item.kind === "goal") {
+        const p = item.parsed as SyncGoalParsed;
+        if (typeof p.grams === "number" && p.grams > 0) {
+          await saveProteinGoal(mode, p.grams);
+        }
+      } else if (item.kind === "workout") {
         const p = item.parsed as SyncWorkoutParsed;
         const rawWeight = p.weight ?? 0;
         const weightKg =

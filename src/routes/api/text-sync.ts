@@ -88,7 +88,7 @@ export async function handleTextSyncGet(
     .map((row) => {
       const parsed = row.parsed as { kind?: unknown; voided?: unknown } | null;
       const kind = parsed && typeof parsed === "object" ? String(parsed.kind ?? "") : "";
-      if (kind !== "workout" && kind !== "food") {
+      if (kind !== "workout" && kind !== "food" && kind !== "goal") {
         return null;
       }
       return {

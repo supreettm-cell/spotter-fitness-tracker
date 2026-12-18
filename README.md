@@ -1,89 +1,72 @@
-# Spotter
+# Spotter: a gym buddy you text
 
-**A gym buddy you text** — built for hostel and PG students who want to log sets, track protein, and follow a workout plan without opening an app.
+A no-friction workout and protein tracker for hostel and PG students — text what you lifted or ate, or open the app to see charts and plans.
 
-Live app: [spotter-fitness-tracker.vercel.app](https://spotter-fitness-tracker.vercel.app)
+**Merry Shipmas 2026 · Main Challenge: Linq · One Text Away**
 
-## How to Try It
+## Try it
 
-- **Texting (SMS/iMessage):** Text `START` to **+1 620 683 9270** (Linq sandbox; approved test numbers).
-- **Web tester:** Open [spotter-fitness-tracker.vercel.app](https://spotter-fitness-tracker.vercel.app) and try the interactive tester right below `Text START`.
-- **Web app:** Tap **Open app** to go straight to `/log` in guest mode (no sign-up required).
+- **Text:** `START` to **+1 620 683 9270**
+- **Web tester & app:** https://spotter-fitness-tracker.vercel.app
+- **Demo video:** `VIDEO_LINK`
 
-## Text Commands
+## 30-second judge check
 
-- `START` — Welcome message + 6-character link code for app sync.
-- `squat 3x8 50kg` (or `bench 60kg x8`) — Log sets, reps, and weight.
-- `2 eggs and dal` or `chicken biryani 30p 700cal` — Log meals and macros.
-- `TODAY` — Today's sets and food totals (IST).
-- `PROTEIN` — Today's protein & calories vs 120g goal.
-- `LAST <exercise>` — Last logged set for an exercise + +2.5kg progression tip.
-- `WEEK` — Workouts and total sets in the last 7 days.
-- `LINK` — Get your 6-character link code.
-- `HELP` — Short list of every command.
+1. Tap **Text START** on the landing page (or text `START` to `+1 620 683 9270`).
+2. Send `squat 3x8 60kg`, then `PROTEIN`.
+3. Inspect `/api/turns`, `/api/health`, and try the web tester on `/`.
 
-## Features
+## Text commands
 
-- **Log (`/log`):** Set-by-set workout logging, rest timer, exercise library by muscle group (`Chest`, `Back`, `Shoulders`, `Biceps`, `Triceps`, `Legs`, `Abs`) with search & custom exercises, and active workout session persistence across tabs.
-- **Diet (`/diet`):** Meal logging with protein and calorie macros, daily target progress, and Indian-gym friendly food parsing.
-- **Plan (`/plan`):** 3 starter splits (`Full Body`, `Upper/Lower`, `Push Pull Legs`) plus a custom plan builder to create, edit, reorder, and delete days and exercises.
-- **Progress (`/progress`):** Weekly volume, protein adherence, and lift history charts.
-- **Text-to-App Sync:** Link your phone texts to the web app with a 6-character code (`Link texts`).
+| Command / Example | What it does |
+| --- | --- |
+| `START` | Opt in and get your 6-char link code |
+| `squat 3x8 60kg` / `bench 3x8 40kg 45kg 50kg` | Log sets, reps, weight (supports natural language & typos) |
+| `2 eggs 12p` / `ate 200g chicken breast` / `200 ml milk` | Log food & macros (Indian foods + gram/ml scaling) |
+| `TODAY` | Today's sets grouped by exercise + food totals |
+| `PROTEIN` | Today's protein vs your daily goal |
+| `LAST squat` | Most recent logged set for that exercise |
+| `WEEK` | 7-day workout & protein summary |
+| `GOAL 150` | Set your daily protein goal (default `120g`) |
+| `UNDO` | Void the last logged workout or meal |
+| `DELETE LAST bench` | Void the most recent set of that exercise |
+| `LINK` | Get your 6-char link code to sync texts to the app |
+| `HELP` | Short command reference |
+| `STOP` | Unsubscribe (`STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`) |
 
 ## Architecture
 
-- **Frontend & SSR:** TanStack Start (React, Vite, Tailwind CSS) deployed on **Vercel**.
-- **App Data:** **Lovable Cloud** (Supabase with RLS for anonymous or email sessions, with `localStorage` fallback in guest mode).
-- **Texting Store:** Separate **Supabase** instance (`text_users`, `chat_turns`) for SMS/iMessage state.
-- **Messaging:** **Linq** webhooks + outbound SMS/iMessage API.
+```text
+Linq SMS/RCS
+   │
+   ▼
+Vercel (/api/linq/webhook) ──► Rule Parser + Gemini AI ──► Texting Supabase (chat_turns, text_users, rate_limits)
+                                                                       │
+                                                                 6-char link code
+                                                                       ▼
+App (/log, /diet, /progress, /plan) ◄────────────────────────── Lovable Cloud (workouts, meals, plans)
+```
 
-### Linq Proof Endpoints
+## Linq proof endpoints & security
 
-- `GET /api/health` — Service health & configuration check.
-- `GET /api/turns` — Recent redacted `chat_turns` for verification.
-- `POST /api/brain` — Web tester endpoint (same parser & read-back logic).
-- `POST /api/linq-webhook` — Inbound Linq webhook handler.
+- **Endpoints:** `POST /api/linq/webhook`, `GET /api/turns`, `GET /api/health`, `GET /api/text-sync`, `POST /api/text-sync/ack`, `POST /api/brain`
+- **Webhook verification:** Standard Webhooks HMAC signature with 300 s replay window.
+- **Privacy:** HMAC-SHA256 sender hashes (`u_...`), redacted `/api/turns`, no raw phone numbers or message text in logs.
+- **Abuse & opt-out:** Supabase-backed rate limits (20/min per IP on `/api/brain`, `/api/text-sync`, `/api/text-sync/ack`; 30/min per sender on webhook) and `STOP` opt-out (`text_users.opted_out`).
 
-## Security
+## Versions (portal)
 
-- **Webhook verification:** Standard Webhooks signature verification with a **300s replay guard**.
-- **Privacy:** Phone numbers are hashed with **HMAC-SHA256** (`SENDER_HASH_SECRET`) before storage; turns are redacted in public proof endpoints; no raw phone numbers or message bodies are logged.
-- **Rate limiting:** 20 req/min/IP on `/api/text-sync` and `/api/text-sync/ack`.
-- **Security headers:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- **v1:** Core workout & meal tracker
+- **v2:** Guest mode (localStorage) + cloud sync
+- **v3:** Progress charts and per-set logger
+- **v4:** Public landing page, Text `START`, and rest timer
+- **v5:** Linq texting backend, natural-language & Gemini AI replies, text-to-app sync, custom plans, exercise library, and QA fixes
 
-## Versions
+## Tools & AI used
 
-- **v1:** Core workout & diet tracker with guest mode and Lovable Cloud sync.
-- **v2:** Linq SMS/iMessage webhook, text parser, and web tester on `/`.
-- **v3:** Text-to-app sync with 6-character link codes and `/api/text-sync`.
-- **v4:** Starter workout plans (`Full Body`, `Upper/Lower`, `Push Pull Legs`), rest timer, and progress charts.
-- **v5:** Active workout session persistence across tabs, exercise library by muscle, custom plan builder, and mobile polish.
-- **v6:** Read-back text commands (`TODAY`, `PROTEIN`, `LAST`, `WEEK`, `HELP`), README, TypeScript & security hardening.
+Lovable · Antigravity · ChatGPT · Hark · Gemini API · Linq · Supabase · Vercel
 
-## Tools & AI Used
+## Known limits
 
-Lovable, Antigravity, Gemini, ChatGPT, Hark, Linq, Supabase, Vercel.
-
-## Local Setup
-
-1. Clone the repo and install dependencies:
-   ```bash
-   npm ci
-   ```
-2. Copy `.env.example` to `.env` and fill in your values.
-3. Run the dev server or tests:
-   ```bash
-   npm run dev
-   npm test -- --run
-   ```
-
-Required environment variable names (see `.env.example`):
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_LINQ_PHONE_NUMBER`
-- `TEXT_SUPABASE_URL`
-- `TEXT_SUPABASE_SERVICE_ROLE_KEY`
-- `LINQ_API_TOKEN`
-- `LINQ_WEBHOOK_SECRET`
-- `SENDER_HASH_SECRET`
-- `CRON_SECRET`
+- **Linq sandbox:** US numbers are supported officially; international numbers via RCS may be unreliable.
+- **Free-tier Gemini:** Can occasionally be busy or rate-limited; the rule parser and built-in tips fall back automatically within the 12 s request deadline.

@@ -1,25 +1,23 @@
 # Changelog
 
-## v6
-- Added read-back text commands (`TODAY`, `PROTEIN`, `LAST <exercise>`, `WEEK`, `HELP`) using IST (`Asia/Kolkata`) and `chat_turns`.
-- Added read-back chips to the web tester and updated the `START` welcome message.
-- Replaced `README.md` with project documentation, added `.env.example`, and replaced `roadmap.md` with `CHANGELOG.md`.
-- Removed duplicate `src/routes/api/webhooks/linq.ts`, fixed TypeScript errors, added rate limiting to `POST /api/text-sync/ack`, and added security headers.
+> Note: Git tag `v7` corresponds to portal release `v5`.
 
-## v5
-- Persisted active workout sessions in `localStorage` across tab switches with a global "Workout in progress, Resume" bar.
-- Added `src/lib/exercises.ts` exercise library by muscle group with search and custom exercise support.
-- Added custom plan builder on `/plan` with day/exercise reordering and editing.
-- Polished mobile UI (390px) and added feature cards on `/`.
+## v5 — 18 Dec 2026
+- Linq SMS/RCS texting backend (`/api/linq/webhook`, `/api/turns`, `/api/health`, `/api/text-sync`, `/api/text-sync/ack`, `/api/brain`)
+- Natural-language parser + Gemini AI intent classification with 6 s AI timeout and 12 s total deadline
+- Exercise name normalization, fuzzy typo matching, Indian food lookup, and gram/ml scaling
+- `TODAY`, `PROTEIN`, `LAST`, `WEEK`, `GOAL`, `UNDO`, `DELETE LAST`, `LINK`, `HELP`, and `STOP` opt-out
+- Custom workout plans, exercise library, per-set/exercise delete with 6 s Undo toasts, and Supabase-backed rate limits
 
-## v4
-- Added starter workout plans (`Full Body`, `Upper/Lower`, `Push Pull Legs`), rest timer, and progress charts.
+## v4 — 15 Dec 2026
+- Public landing page (`/`) with Text `START` CTA and web tester
+- Rest timer and workout session resume bar
 
-## v3
-- Added text-to-app sync with 6-character link codes (`/api/text-sync`).
+## v3 — 14 Dec 2026
+- Progress charts (workouts, protein, calories) and per-set logger
 
-## v2
-- Added Linq SMS/iMessage webhook, workout/food text parser, and web tester on `/`.
+## v2 — 13 Dec 2026
+- Guest mode (`localStorage`) alongside Lovable Cloud sync
 
-## v1
-- Initial release: workout & diet tracker with guest mode and Lovable Cloud sync.
+## v1 — 13 Dec 2026
+- Initial workout and meal tracker

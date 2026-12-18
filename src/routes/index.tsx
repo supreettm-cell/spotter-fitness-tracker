@@ -15,7 +15,16 @@ const EXAMPLES = [
   { text: "2 eggs and dal", note: "Adds protein to today" },
 ] as const;
 
-const TESTER_CHIPS = ["START", "squat 3x8 50kg", "2 eggs and dal"] as const;
+const TESTER_CHIPS = [
+  "START",
+  "squat 3x8 50kg",
+  "2 eggs and dal",
+  "TODAY",
+  "PROTEIN",
+  "LAST squat",
+  "WEEK",
+  "HELP",
+] as const;
 const BRAIN_ERROR = "Spotter's brain is warming up, try again in a minute.";
 
 type Turn = { from: "me" | "spotter"; text: string };

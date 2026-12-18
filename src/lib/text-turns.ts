@@ -1,6 +1,15 @@
 import { createHmac, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSpotterText, type ParsedMessage } from "./text-parser";
+import {
+  buildLastReply,
+  buildProteinReply,
+  buildTodayReply,
+  buildWeekReply,
+  fetchSenderTurns,
+  sevenDaysAgoIstIso,
+  startOfTodayIstIso,
+} from "./text-readback";
 import { sendTelemetry } from "./text-telemetry";
 
 export const DEMO_SENDER_HASH = "u_demo00000000000000000000";
@@ -109,6 +118,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
           `Hey, I'm Spotter, your gym buddy. Text me what you did:\n` +
           `- squat 3x8 50kg (or one set: squat 50kg x8)\n` +
           `- chicken biryani 30p 700cal\n` +
+          `Text TODAY, PROTEIN or LAST squat anytime.\n` +
           `Your link code: ${code}. Open spotter-fitness-tracker.vercel.app/log, tap Link texts and enter it to see everything in the app.`;
       }
     } else {
@@ -121,6 +131,20 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
         finalReply = `Your link code: ${code}. Open spotter-fitness-tracker.vercel.app/log, tap Link texts and enter it to see everything in the app.`;
       }
     }
+  }
+
+  if (parsed.kind === "today") {
+    const turns = await fetchSenderTurns(input.db, input.senderHash, startOfTodayIstIso());
+    finalReply = buildTodayReply(turns);
+  } else if (parsed.kind === "protein") {
+    const turns = await fetchSenderTurns(input.db, input.senderHash, startOfTodayIstIso());
+    finalReply = buildProteinReply(turns);
+  } else if (parsed.kind === "last") {
+    const turns = await fetchSenderTurns(input.db, input.senderHash);
+    finalReply = buildLastReply(turns, parsed.exercise);
+  } else if (parsed.kind === "week") {
+    const turns = await fetchSenderTurns(input.db, input.senderHash, sevenDaysAgoIstIso());
+    finalReply = buildWeekReply(turns);
   }
 
   if (saved) {

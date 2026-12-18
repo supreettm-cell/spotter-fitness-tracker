@@ -3,6 +3,11 @@ import { lookupFoodNutrition } from "@/lib/text-sync";
 export type ParsedMessage =
   | { kind: "start" }
   | { kind: "link" }
+  | { kind: "today" }
+  | { kind: "protein" }
+  | { kind: "last"; exercise: string }
+  | { kind: "week" }
+  | { kind: "help" }
   | {
       kind: "workout";
       exercise: string;
@@ -14,8 +19,8 @@ export type ParsedMessage =
   | {
       kind: "food";
       items: Array<{ name: string; quantity: number; unit?: string }>;
-      protein_grams?: number;
-      calories?: number;
+      protein_grams?: number | undefined;
+      calories?: number | undefined;
     }
   | { kind: "unknown" };
 
@@ -23,6 +28,12 @@ export interface ParseResult {
   parsed: ParsedMessage;
   reply: string;
 }
+
+export const HELP_TEXT =
+  "Commands: TODAY (today's log), PROTEIN (vs 120g), LAST squat (last set), WEEK (7-day summary), LINK (app code). Or text: squat 3x8 50kg / 2 eggs 12p.";
+
+export const HELP_SHORT =
+  "Text sets (squat 3x8 50kg), food (2 eggs 12p), or TODAY, PROTEIN, LAST squat, WEEK, LINK, HELP.";
 
 const HELP_EXAMPLES =
   'Try a workout like "squat 3x8 50kg" or food like "2 eggs and dal".';
@@ -128,6 +139,30 @@ export function parseSpotterText(rawText: string): ParseResult {
     };
   }
 
+  if (/^today$/i.test(text)) {
+    return { parsed: { kind: "today" }, reply: "Checking today's log..." };
+  }
+
+  if (/^protein$/i.test(text)) {
+    return { parsed: { kind: "protein" }, reply: "Checking today's protein..." };
+  }
+
+  const lastMatch = text.match(/^last\s+(.+)$/i);
+  if (lastMatch && lastMatch[1]) {
+    return {
+      parsed: { kind: "last", exercise: lastMatch[1].trim() },
+      reply: "Checking your last session...",
+    };
+  }
+
+  if (/^week$/i.test(text)) {
+    return { parsed: { kind: "week" }, reply: "Checking your last 7 days..." };
+  }
+
+  if (/^help$/i.test(text)) {
+    return { parsed: { kind: "help" }, reply: HELP_TEXT };
+  }
+
   const workoutMatch = text.match(WORKOUT_RE);
   if (workoutMatch) {
     const exercise = workoutMatch[1].trim();
@@ -224,6 +259,6 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   return {
     parsed: { kind: "unknown" },
-    reply: `Couldn't parse that. ${HELP_EXAMPLES}`,
+    reply: `Couldn't parse that. ${HELP_SHORT}`,
   };
 }

@@ -3,10 +3,35 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
 import { logTextDbError } from "@/lib/text-turns";
 
+const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function isRateLimited(request: Request): boolean {
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("cf-connecting-ip") ||
+    "unknown";
+  const now = Date.now();
+  const entry = rateBuckets.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return false;
+  }
+  if (entry.count >= RATE_LIMIT_MAX) {
+    return true;
+  }
+  entry.count += 1;
+  return false;
+}
+
 export async function handleTextSyncAckPost(
   request: Request,
   db?: SupabaseClient,
 ): Promise<Response> {
+  if (isRateLimited(request)) {
+    return Response.json({ error: "Too many requests" }, { status: 429 });
+  }
   let body: { code?: unknown; ids?: unknown };
   try {
     body = (await request.json()) as { code?: unknown; ids?: unknown };

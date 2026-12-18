@@ -38,7 +38,7 @@ function createSyncMockDb(initial?: { users?: FakeUserRow[]; turns?: FakeTurnRow
             return builder;
           },
           async maybeSingle() {
-            const found = users.find((u) => (u as Record<string, unknown>)[eqCol] === eqVal) ?? null;
+            const found = users.find((u) => (u as unknown as Record<string, unknown>)[eqCol] === eqVal) ?? null;
             return { data: found, error: null };
           },
           async upsert(row: FakeUserRow) {
@@ -125,7 +125,7 @@ describe("text-sync", () => {
 
     expect(res.saved).toBe(true);
     expect(users).toHaveLength(1);
-    const code = users[0].link_code;
+    const code = users[0]?.link_code;
     expect(code).toMatch(/^[A-Z2-9]{6}$/);
     expect(res.reply).toContain(`Your link code: ${code}.`);
     expect(res.reply).toContain("Hey, I'm Spotter, your gym buddy.");
@@ -201,8 +201,8 @@ describe("text-sync", () => {
     expect(okRes.status).toBe(200);
     const body = (await okRes.json()) as { items: Array<{ id: string; kind: string }> };
     expect(body.items).toHaveLength(1);
-    expect(body.items[0].id).toBe("t1");
-    expect(body.items[0].kind).toBe("workout");
+    expect(body.items[0]?.id).toBe("t1");
+    expect(body.items[0]?.kind).toBe("workout");
 
     const notFoundRes = await handleTextSyncGet(
       new Request("http://localhost/api/text-sync?code=NOPE99"),

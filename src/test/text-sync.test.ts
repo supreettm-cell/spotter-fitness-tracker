@@ -279,7 +279,7 @@ describe("text-sync", () => {
     expect(getRes.status).toBe(404);
   });
 
-  it("syncTextedItems acks each item right after insert and stops on failure", async () => {
+  it("syncTextedItems adds every item and acks them in one batch", async () => {
     const { syncTextedItems } = await import("@/lib/text-sync");
     const ackedIds: string[] = [];
     let ackCalls = 0;
@@ -310,9 +310,6 @@ describe("text-sync", () => {
       if (url === "/api/text-sync/ack") {
         ackCalls += 1;
         const body = JSON.parse(String(init?.body ?? "{}")) as { ids?: string[] };
-        if (ackCalls === 2) {
-          return new Response(JSON.stringify({ error: "fail" }), { status: 500 });
-        }
         ackedIds.push(...(body.ids ?? []));
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
@@ -323,8 +320,9 @@ describe("text-sync", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     try {
       const result = await syncTextedItems("local", "ABC234");
-      expect(result).toEqual({ syncedCount: 1, invalidCode: false, failed: true });
-      expect(ackedIds).toEqual(["t1"]);
+      expect(result).toEqual({ syncedCount: 2, invalidCode: false });
+      expect(ackCalls).toBe(1);
+      expect(ackedIds).toEqual(["t1", "t2"]);
     } finally {
       globalThis.fetch = originalFetch;
     }

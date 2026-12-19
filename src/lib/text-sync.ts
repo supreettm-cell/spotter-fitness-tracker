@@ -99,6 +99,8 @@ async function runSyncTextedItems(
 
   let syncedCount = 0;
 
+  const voidedDone: string[] = [];
+  let voidedFailed = false;
   for (const v of voided) {
     try {
       if (v.kind === "workout") {
@@ -129,16 +131,21 @@ async function runSyncTextedItems(
           }
         }
       }
-      await fetch("/api/text-sync/ack", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, ids: [v.id] }),
-      });
+      voidedDone.push(v.id);
     } catch {
-      return { syncedCount, invalidCode: false, failed: true };
+      voidedFailed = true;
     }
   }
+  if (voidedDone.length > 0) {
+    await fetch("/api/text-sync/ack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, ids: voidedDone }),
+    }).catch(() => undefined);
+  }
 
+  const addedIds: string[] = [];
+  let anyFailed = false;
   for (const item of items) {
     try {
       if (item.kind === "goal") {
@@ -191,19 +198,32 @@ async function runSyncTextedItems(
         }
       }
 
-      const ackRes = await fetch("/api/text-sync/ack", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, ids: [item.id] }),
-      });
-      if (!ackRes.ok) {
-        return { syncedCount, invalidCode: false, failed: true };
-      }
-      syncedCount += 1;
+      addedIds.push(item.id);
     } catch {
-      return { syncedCount, invalidCode: false, failed: true };
+      // Skip this one and keep going; it stays unsynced and is retried next load.
+      anyFailed = true;
     }
   }
 
-  return { syncedCount, invalidCode: false };
+  // One ack for the whole batch: acking per item hit the 20/min ack rate limit
+  // whenever more than 20 texted items were waiting.
+  if (addedIds.length > 0) {
+    try {
+      const ackRes = await fetch("/api/text-sync/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, ids: addedIds }),
+      });
+      if (!ackRes.ok) anyFailed = true;
+    } catch {
+      anyFailed = true;
+    }
+  }
+  syncedCount += addedIds.length;
+
+  return {
+    syncedCount,
+    invalidCode: false,
+    ...(anyFailed || voidedFailed ? { failed: true } : {}),
+  };
 }

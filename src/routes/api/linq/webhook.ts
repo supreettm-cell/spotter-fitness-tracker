@@ -12,7 +12,6 @@ const inFlightWebhooks = new Set<string>();
 
 const MAX_TIMESTAMP_AGE_SECONDS = 300;
 const LINQ_SEND_TIMEOUT_MS = 8_000;
-const LINQ_SEND_MAX_RETRIES = 1;
 const LINQ_PARTNER_API_BASE = "https://api.linqapp.com/api/partner/v3";
 const linqFetch = fetch;
 const DELIVERY_STATUS_EVENTS = new Set([
@@ -93,24 +92,18 @@ async function sendLinqMessage(
     }),
   };
 
-  for (let attempt = 0; attempt <= LINQ_SEND_MAX_RETRIES; attempt++) {
-    try {
-      const response = await fetchFn(url, {
-        ...init,
-        signal: AbortSignal.timeout(LINQ_SEND_TIMEOUT_MS),
-      });
-      if (response.ok) {
-        return true;
-      }
-      const body = await response.text().catch(() => "");
-      console.warn("[linq-webhook] send failed", {
-        webhookId,
-        status: response.status,
-        body: body.slice(0, 500),
-      });
-    } catch {
-      // Retry once on network/timeout error
+  // Exactly one send per incoming text: no retries here.
+  try {
+    const response = await fetchFn(url, {
+      ...init,
+      signal: AbortSignal.timeout(LINQ_SEND_TIMEOUT_MS),
+    });
+    if (response.ok) {
+      return true;
     }
+    console.warn("[linq-webhook] send failed", { webhookId, status: response.status });
+  } catch {
+    console.warn("[linq-webhook] send failed", { webhookId, status: null });
   }
 
   return false;
@@ -213,7 +206,7 @@ export async function handleLinqWebhookPost(
 
   inFlightWebhooks.add(dedupeId);
   const work = (async () => {
-    let replySent = false;
+    let sendAttempted = false;
     try {
       const senderHash = hashSender(phone);
       const dbReadStart = Date.now();
@@ -274,11 +267,12 @@ export async function handleLinqWebhookPost(
       }
 
       const sendStart = Date.now();
+      sendAttempted = true;
       const accepted = await sendLinqMessage(chatId, reply, webhookId, deps.fetchFn);
       const sendMs = Date.now() - sendStart;
 
+      // Logging happens only after the reply has gone out.
       if (accepted) {
-        replySent = true;
         await recordOutgoingTurn({
           senderHash,
           reply,
@@ -298,7 +292,8 @@ export async function handleLinqWebhookPost(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("[linq-webhook] failed", { webhookId, message });
-      if (!replySent) {
+      if (!sendAttempted) {
+        sendAttempted = true;
         await sendLinqMessage(chatId, HELP_SHORT, webhookId, deps.fetchFn).catch(() => false);
       }
     } finally {

@@ -1,5 +1,10 @@
 import { normalizeExerciseName } from "@/lib/exercises";
-import { computeFoodTotals, MAX_FOOD_CALORIES, MAX_FOOD_PROTEIN } from "@/lib/nutrition";
+import {
+  computeFoodTotals,
+  estimateCaloriesFromProtein,
+  MAX_FOOD_CALORIES,
+  MAX_FOOD_PROTEIN,
+} from "@/lib/nutrition";
 
 export type ParsedMessage =
   | { kind: "start" }
@@ -46,7 +51,7 @@ export interface ParseResult {
 }
 
 export const HELP_TEXT =
-  "Commands: TODAY (today's log), PROTEIN (vs 120g), LAST squat (last set), WEEK (7-day summary), LINK (app code). Or text: squat 3x8 50kg / 2 eggs 12p.";
+  "Commands: TODAY (today's log), PROTEIN (vs your goal), LAST squat (last set), WEEK (7-day summary), LINK (app code). Or text: squat 3x8 50kg / 2 eggs 12p.";
 
 export const HELP_SHORT =
   "Text sets (squat 3x8 50kg), food (2 eggs 12p), or TODAY, PROTEIN, LAST squat, WEEK, LINK, HELP.";
@@ -57,8 +62,13 @@ const HELP_EXAMPLES =
 const WORKOUT_RE =
   /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+)\s*[xX×*]\s*(\d+)(?:\s*(?:@|at)?\s*(?:(bodyweight|bw)|(-?\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)?))?$/i;
 
+// "squat 50kg 3x8" and "lat pulldown 45 3x10" (a bare number is kg).
 const WEIGHT_BEFORE_SETS_RE =
-  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)\s+(\d+)\s*[xX×*]\s*(\d+)$/i;
+  /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)?\s+(\d+)\s*[xX×*]\s*(\d+)$/i;
+
+// "3x10 lat pulldown 45" (a bare number is kg).
+const SETS_FIRST_RE =
+  /^(\d+)\s*[xX×*]\s*(\d+)\s+([a-zA-Z][a-zA-Z\s-]{1,40}?)(?:\s+(?:@|at)?\s*(?:(bodyweight|bw)|(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|lb|lbs|pound|pounds)?))?$/i;
 
 const SINGLE_SET_WEIGHT_X_REPS_RE =
   /^([a-zA-Z][a-zA-Z0-9\s-]{1,40}?)\s+(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s*[xX×]\s*(\d+)$/i;
@@ -113,6 +123,32 @@ export function extractFoodMacros(text: string): {
     ...(protein_grams !== undefined ? { protein_grams } : {}),
     ...(calories !== undefined ? { calories } : {}),
   };
+}
+
+const MASS_UNITS_RE = /^(?:g|kg|ml|l|oz)$/i;
+
+/** "2 eggs", "dal" (no leading 1), "200g chicken breast", "1 scoop whey". */
+export function formatFoodItem(item: { name: string; quantity: number; unit?: string }): string {
+  if (item.unit) {
+    return MASS_UNITS_RE.test(item.unit)
+      ? `${item.quantity}${item.unit} ${item.name}`
+      : `${item.quantity} ${item.unit} ${item.name}`;
+  }
+  return item.quantity === 1 ? item.name : `${item.quantity} ${item.name}`;
+}
+
+/** Drops words that are not part of the food name: had, ate, for lunch, maybe... */
+export function stripFoodFiller(text: string): string {
+  return text
+    .replace(/\b(?:for|at|during|after|before)\s+(?:my\s+)?(?:lunch|dinner|breakfast|brunch|supper|snacks?)\b/gi, " ")
+    .replace(/\b(?:i\s+)?(?:just\s+)?(?:had|ate|eaten|having|eating)\b/gi, " ")
+    .replace(/\b(?:i|i'?ve|just|maybe|about|around|roughly|approx|today)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s*,(?:\s*,)+/g, ",")
+    .replace(/^[\s,]+|[\s,]+$/g, "")
+    .replace(/\s+(?:with|and|of)$/i, "")
+    .replace(/[\s,]+$/g, "")
+    .trim();
 }
 
 function parseFoodItems(
@@ -325,6 +361,19 @@ export function parseSpotterText(rawText: string): ParseResult {
     return { parsed: { kind: "protein" }, reply: "Checking today's protein..." };
   }
 
+  // Checked before LAST so "delete last" is never read as a LAST lookup.
+  if (/^(?:delete|remove|undo)\s+(?:the\s+|my\s+)?last(?:\s+(?:one|set|entry|item|food|meal|log))?$/i.test(text)) {
+    return { parsed: { kind: "undo" }, reply: "Undoing last item..." };
+  }
+
+  const deleteLastMatch = text.match(/^(?:delete|remove)\s+(?:the\s+|my\s+)?last\s+(.+)$/i);
+  if (deleteLastMatch) {
+    return {
+      parsed: { kind: "delete_last", exercise: normalizeExerciseName(deleteLastMatch[1] ?? "") },
+      reply: "Removing last set...",
+    };
+  }
+
   const lastMatch = text.match(/^last\s+(.+)$/i);
   if (lastMatch && lastMatch[1]) {
     return {
@@ -343,14 +392,6 @@ export function parseSpotterText(rawText: string): ParseResult {
 
   if (/^undo$/i.test(text)) {
     return { parsed: { kind: "undo" }, reply: "Undoing last item..." };
-  }
-
-  const deleteLastMatch = text.match(/^delete\s+last\s+(.+)$/i);
-  if (deleteLastMatch) {
-    return {
-      parsed: { kind: "delete_last", exercise: normalizeExerciseName(deleteLastMatch[1] ?? "") },
-      reply: "Removing last set...",
-    };
   }
 
   const cardio = parseCardioOrHold(text);
@@ -375,7 +416,7 @@ export function parseSpotterText(rawText: string): ParseResult {
     };
   }
 
-  const goalMatch = text.match(/^(?:goal|set\s+protein\s+goal)\s+(\d+)$/i);
+  const goalMatch = text.match(/^(?:goal|set\s+(?:my\s+)?protein\s+goal(?:\s+to)?)\s+(\d+)\s*g?$/i);
   if (goalMatch) {
     const grams = Number.parseInt(goalMatch[1] ?? "", 10);
     if (grams > 0 && grams <= 500) {
@@ -421,6 +462,26 @@ export function parseSpotterText(rawText: string): ParseResult {
           reply: subResults.map((r) => r.reply).join(" "),
         };
       }
+    }
+  }
+
+  const setsFirstMatch = text.match(SETS_FIRST_RE);
+  if (setsFirstMatch) {
+    const sets = Number.parseInt(setsFirstMatch[1] ?? "", 10);
+    const reps = Number.parseInt(setsFirstMatch[2] ?? "", 10);
+    const exercise = normalizeExerciseName(setsFirstMatch[3] ?? "");
+    const isBw = Boolean(setsFirstMatch[4]);
+    const weight = isBw ? 0 : setsFirstMatch[5] ? Number.parseFloat(setsFirstMatch[5]) : null;
+    const unit = isBw ? "kg" : normalizeUnit(setsFirstMatch[6]) ?? (weight !== null ? "kg" : null);
+    if (exercise) {
+      if (!isWorkoutWithinLimits(sets, reps, weight, unit)) {
+        return { parsed: { kind: "unknown" }, reply: SANITY_LIMIT_REPLY };
+      }
+      const weightText = isBw ? " @ BW" : weight !== null ? ` @ ${weight}${unit ?? "kg"}` : "";
+      return {
+        parsed: { kind: "workout", exercise, sets, reps, weight, unit },
+        reply: `Logged ${exercise}: ${sets}x${reps}${weightText}.`,
+      };
     }
   }
 
@@ -493,7 +554,9 @@ export function parseSpotterText(rawText: string): ParseResult {
   const isQuestion =
     /\?$/.test(text.trim()) ||
     /^(how\s+much|how\s+many|what|when|why|can\s+i|should\s+i)\b/i.test(text.trim());
-  const { cleanedText, protein_grams, calories } = extractFoodMacros(text);
+  const macros = extractFoodMacros(text);
+  const { protein_grams, calories } = macros;
+  const cleanedText = stripFoodFiller(macros.cleanedText);
   const hasExplicitMacros = protein_grams !== undefined || calories !== undefined;
   const hasFoodSignal =
     !isQuestion &&
@@ -519,9 +582,15 @@ export function parseSpotterText(rawText: string): ParseResult {
         return { parsed: { kind: "unknown" }, reply: "That looks off. Try like 2 eggs 12p." };
       }
 
+      const summary = items.map(formatFoodItem).join(", ");
+
       if (hasExplicitMacros) {
         const finalProtein = protein_grams ?? totals.protein;
-        const finalCalories = calories ?? totals.calories;
+        // Only protein given and the food is not in the lookup: estimate the calories.
+        const estimated = calories === undefined && totals.calories === 0 && finalProtein > 0;
+        const finalCalories = estimated
+          ? estimateCaloriesFromProtein(finalProtein)
+          : (calories ?? totals.calories);
         return {
           parsed: {
             kind: "food",
@@ -529,7 +598,7 @@ export function parseSpotterText(rawText: string): ParseResult {
             protein_grams: finalProtein,
             calories: finalCalories,
           },
-          reply: `Logged food: ${cleanedText} (${finalProtein}g protein, ${finalCalories} kcal).`,
+          reply: `Logged food: ${summary} (${finalProtein}g protein, ${estimated ? "~" : ""}${finalCalories} kcal).`,
         };
       }
 
@@ -540,11 +609,6 @@ export function parseSpotterText(rawText: string): ParseResult {
         };
       }
 
-      const summary = items
-        .map((item) =>
-          item.unit ? `${item.quantity}${item.unit} ${item.name}` : `${item.quantity} ${item.name}`,
-        )
-        .join(", ");
       const hint =
         totals.protein === 0 && totals.calories === 0
           ? " Add macros like 30p 400kcal next time."

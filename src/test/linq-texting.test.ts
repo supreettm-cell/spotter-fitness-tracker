@@ -193,7 +193,7 @@ describe("Spotter Linq texting", () => {
         { name: "dal", quantity: 1 },
       ],
     });
-    expect(result.reply).toBe("Logged food: 2 eggs, 1 dal (21g protein, 290 kcal).");
+    expect(result.reply).toBe("Logged food: 2 eggs, dal (21g protein, 290 kcal).");
   });
 
   it("parses food macros in texts", () => {

@@ -16,12 +16,13 @@ import {
   buildProteinReply,
   buildTodayReply,
   buildWeekReply,
+  fetchSenderGoal,
   fetchSenderTurns,
   sevenDaysAgoIstIso,
   startOfTodayIstIso,
 } from "./text-readback";
 import { sendTelemetry } from "./text-telemetry";
-import { lookupFoodNutrition } from "./nutrition";
+import { estimateCaloriesFromProtein, lookupFoodNutrition } from "./nutrition";
 
 export const DEMO_SENDER_HASH = "u_demo00000000000000000000";
 
@@ -156,7 +157,9 @@ function mapAiIntentToTurn(
     const qty = aiIntent.quantity ?? 1;
     const base = lookupFoodNutrition(aiIntent.name);
     const protein_grams = aiIntent.protein_grams ?? Math.round(base.protein_grams * qty);
-    const calories = aiIntent.calories ?? Math.round(base.calories * qty);
+    const lookedUp = aiIntent.calories ?? Math.round(base.calories * qty);
+    const estimated = aiIntent.calories === undefined && lookedUp === 0 && protein_grams > 0;
+    const calories = estimated ? estimateCaloriesFromProtein(protein_grams) : lookedUp;
     const parsed: ParsedMessage = {
       kind: "food",
       items: [{ name: aiIntent.name, quantity: qty }],
@@ -165,7 +168,7 @@ function mapAiIntentToTurn(
     };
     return {
       parsed,
-      reply: `Logged food: ${aiIntent.name} (${protein_grams}g protein, ${calories} kcal).`,
+      reply: `Logged food: ${aiIntent.name} (${protein_grams}g protein, ${estimated ? "~" : ""}${calories} kcal).`,
     };
   }
   if (aiIntent.intent === "query") {
@@ -190,9 +193,6 @@ function mapAiIntentToTurn(
   return null;
 }
 
-const NATURAL_TEXT_WORDS_RE =
-  /\b(had|ate|did|for|lunch|dinner|breakfast|maybe|some|how|what|why|should|can|is|does|plan)\b/i;
-
 const QUESTION_WORDS_RE =
   /\b(how|hw|what|wht|wat|whats|why|should|shud|can|is|does|which|suggest|tell me|give me|diet|plan|eat)\b/i;
 
@@ -206,8 +206,7 @@ function shouldPreferAiFirst(text: string): boolean {
   return (
     trimmed.endsWith("?") ||
     (words.length > 6 && !hasNumberUnit) ||
-    QUESTION_WORDS_RE.test(trimmed) ||
-    NATURAL_TEXT_WORDS_RE.test(trimmed)
+    QUESTION_WORDS_RE.test(trimmed)
   );
 }
 
@@ -279,6 +278,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   let finalReply: string;
   let saved = true;
   let aiMs = 0;
+  let fromAi = false;
 
   const parseStart = Date.now();
   const ruleResult = parseSpotterText(input.text);
@@ -296,6 +296,7 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
     aiMs = Date.now() - aiStart;
     const mapped = mapAiIntentToTurn(aiIntent);
     if (mapped) {
+      fromAi = true;
       parsed = mapped.parsed;
       finalReply = mapped.reply;
     } else if (isQuestionText(input.text)) {
@@ -313,18 +314,21 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
 
   const dbStart = Date.now();
 
-  if (parsed.kind === "food") {
+  // Macros typed in the text win over what the AI guessed; the rule parser already applied them.
+  if (parsed.kind === "food" && fromAi) {
     const macros = extractFoodMacros(input.text);
     if (macros.protein_grams !== undefined || macros.calories !== undefined) {
       const protein_grams = macros.protein_grams ?? parsed.protein_grams ?? 0;
-      const calories = macros.calories ?? parsed.calories ?? 0;
+      const known = macros.calories ?? parsed.calories ?? 0;
+      const estimated = macros.calories === undefined && known === 0 && protein_grams > 0;
+      const calories = estimated ? estimateCaloriesFromProtein(protein_grams) : known;
       parsed = {
         ...parsed,
         protein_grams,
         calories,
       };
       const foodLabel = parsed.items.map((item) => item.name).join(", ") || "food";
-      finalReply = `Logged food: ${foodLabel} (${protein_grams}g protein, ${calories} kcal).`;
+      finalReply = `Logged food: ${foodLabel} (${protein_grams}g protein, ${estimated ? "~" : ""}${calories} kcal).`;
     }
   }
 
@@ -348,6 +352,12 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
           const p = row.parsed;
           if (!p || p["voided"] === true) return false;
           if (targetExercise !== null) {
+            if (p["kind"] === "food") {
+              const items = (p["items"] as Array<{ name?: string }> | undefined) ?? [];
+              return items.some(
+                (i) => typeof i.name === "string" && i.name.toLowerCase().includes(targetExercise),
+              );
+            }
             return (
               p["kind"] === "workout" &&
               typeof p["exercise"] === "string" &&
@@ -401,9 +411,14 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   }
 
   if (parsed.kind === "get_goal") {
-    const turns = await fetchSenderTurns(input.db, input.senderHash);
+    const [turns, savedGoal] = await Promise.all([
+      fetchSenderTurns(input.db, input.senderHash),
+      fetchSenderGoal(input.db, input.senderHash),
+    ]);
     const goalTurn = turns.find((t) => t.parsed && (t.parsed as { kind?: string }).kind === "goal");
-    const grams = goalTurn ? Number((goalTurn.parsed as { grams?: number }).grams ?? 120) : 120;
+    const grams = goalTurn
+      ? Number((goalTurn.parsed as { grams?: number }).grams ?? savedGoal)
+      : savedGoal;
     finalReply = `Your daily protein goal is ${grams}g.`;
   }
 
@@ -437,11 +452,17 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   }
 
   if (parsed.kind === "today") {
-    const turns = await fetchSenderTurns(input.db, input.senderHash, startOfTodayIstIso());
-    finalReply = buildTodayReply(turns);
+    const [turns, goal] = await Promise.all([
+      fetchSenderTurns(input.db, input.senderHash, startOfTodayIstIso()),
+      fetchSenderGoal(input.db, input.senderHash),
+    ]);
+    finalReply = buildTodayReply(turns, new Date(), goal);
   } else if (parsed.kind === "protein") {
-    const turns = await fetchSenderTurns(input.db, input.senderHash, startOfTodayIstIso());
-    finalReply = buildProteinReply(turns);
+    const [turns, goal] = await Promise.all([
+      fetchSenderTurns(input.db, input.senderHash, startOfTodayIstIso()),
+      fetchSenderGoal(input.db, input.senderHash),
+    ]);
+    finalReply = buildProteinReply(turns, new Date(), goal);
   } else if (parsed.kind === "last") {
     const turns = await fetchSenderTurns(input.db, input.senderHash);
     finalReply = buildLastReply(turns, parsed.exercise);

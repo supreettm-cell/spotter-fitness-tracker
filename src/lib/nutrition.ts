@@ -40,6 +40,11 @@ export function lookupFoodNutrition(name: string): { protein_grams: number; calo
   return { protein_grams: 0, calories: 0 };
 }
 
+/** Rough calories for a mixed meal when only its protein is known (about 20 kcal per gram of protein). */
+export function estimateCaloriesFromProtein(proteinGrams: number): number {
+  return Math.min(MAX_FOOD_CALORIES, Math.round((Math.max(0, proteinGrams) * 20) / 10) * 10);
+}
+
 export const MAX_FOOD_PROTEIN = 150;
 export const MAX_FOOD_CALORIES = 3000;
 

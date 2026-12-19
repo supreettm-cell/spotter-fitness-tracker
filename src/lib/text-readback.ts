@@ -3,7 +3,8 @@ import type { ParsedMessage } from "./text-parser";
 import { computeFoodTotals } from "./nutrition";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-const PROTEIN_GOAL = 120;
+export const DEFAULT_PROTEIN_GOAL = 120;
+const MAX_SETS_PER_ENTRY = 20;
 
 export interface ChatTurnRow {
   created_at: string;
@@ -48,12 +49,16 @@ function foodTotals(parsed: Extract<ParsedMessage, { kind: "food" }>): { protein
   return { protein: totals.protein_grams, calories: totals.calories };
 }
 
-export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): string {
+export function buildTodayReply(
+  turns: ChatTurnRow[],
+  now: Date = new Date(),
+  savedGoal: number = DEFAULT_PROTEIN_GOAL,
+): string {
   const todayKey = istDayKey(now);
   const grouped = new Map<string, string[]>();
   let protein = 0;
   let calories = 0;
-  let goal = 120;
+  let goal = savedGoal;
 
   const chronological = [...turns].reverse();
   for (const turn of chronological) {
@@ -111,13 +116,28 @@ export function buildTodayReply(turns: ChatTurnRow[], now: Date = new Date()): s
   return `Today: ${shown.join(" ")} ${foodPart}`.slice(0, maxLen);
 }
 
-export function buildProteinReply(turns: ChatTurnRow[], now: Date = new Date()): string {
+export function buildProteinReply(
+  turns: ChatTurnRow[],
+  now: Date = new Date(),
+  savedGoal: number = DEFAULT_PROTEIN_GOAL,
+): string {
   const todayKey = istDayKey(now);
   let protein = 0;
   let calories = 0;
+  let goal = savedGoal;
+  let goalSetAt = Number.NEGATIVE_INFINITY;
 
   for (const turn of turns) {
-    if (!turn.parsed || istDayKey(turn.created_at) !== todayKey) continue;
+    if (!turn.parsed) continue;
+    if (turn.parsed.kind === "goal") {
+      const at = Date.parse(turn.created_at);
+      if (at >= goalSetAt) {
+        goalSetAt = at;
+        goal = turn.parsed.grams;
+      }
+      continue;
+    }
+    if (istDayKey(turn.created_at) !== todayKey) continue;
     if (turn.parsed.kind === "food") {
       const totals = foodTotals(turn.parsed);
       protein += totals.protein;
@@ -125,9 +145,9 @@ export function buildProteinReply(turns: ChatTurnRow[], now: Date = new Date()):
     }
   }
 
-  const remaining = Math.max(0, PROTEIN_GOAL - protein);
+  const remaining = Math.max(0, goal - protein);
   const status = remaining > 0 ? `${remaining}g to go.` : "Goal hit!";
-  return clampReply(`${protein}g of ${PROTEIN_GOAL}g protein today (${calories} kcal). ${status}`);
+  return clampReply(`${protein}g of ${goal}g protein today (${calories} kcal). ${status}`);
 }
 
 export function buildLastReply(turns: ChatTurnRow[], exerciseQuery: string): string {
@@ -154,16 +174,34 @@ export function buildLastReply(turns: ChatTurnRow[], exerciseQuery: string): str
   return clampReply(`No history for ${exerciseQuery} yet. Text "${exerciseQuery} 3x8 50kg" to log it.`);
 }
 
+/** Number of sets in one logged entry; never reps, and never more than a real entry can hold. */
+function setCount(raw: unknown): number {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return 0;
+  return Math.min(n, MAX_SETS_PER_ENTRY);
+}
+
 export function buildWeekReply(turns: ChatTurnRow[], now: Date = new Date()): string {
-  const cutoff = sevenDaysAgoIstIso(now);
+  const cutoffMs = Date.parse(sevenDaysAgoIstIso(now));
+  const nowMs = now.getTime();
   const workoutDays = new Set<string>();
   let totalSets = 0;
 
   for (const turn of turns) {
-    if (!turn.parsed || turn.parsed.kind !== "workout") continue;
-    if (turn.created_at < cutoff) continue;
+    if (!turn.parsed) continue;
+    const entries =
+      turn.parsed.kind === "workout"
+        ? [turn.parsed]
+        : turn.parsed.kind === "multi_workout"
+          ? turn.parsed.workouts
+          : [];
+    if (entries.length === 0) continue;
+    const at = Date.parse(turn.created_at);
+    if (!Number.isFinite(at) || at < cutoffMs || at > nowMs) continue;
     workoutDays.add(istDayKey(turn.created_at));
-    totalSets += turn.parsed.sets;
+    for (const entry of entries) {
+      totalSets += setCount(entry.sets);
+    }
   }
 
   if (totalSets === 0) {
@@ -197,4 +235,28 @@ export async function fetchSenderTurns(
   return (data as ChatTurnRow[]).filter(
     (row) => (row.parsed as { voided?: boolean } | null)?.voided !== true,
   );
+}
+
+/** The sender's saved daily protein goal ("set protein goal 150"), or 120 when none is saved. */
+export async function fetchSenderGoal(db: SupabaseClient, senderHash: string): Promise<number> {
+  try {
+    const { data, error } = await db
+      .from("chat_turns")
+      .select("parsed")
+      .eq("sender_hash", senderHash)
+      .eq("direction", "in")
+      .eq("parsed->>kind", "goal")
+      .order("created_at", { ascending: false })
+      .limit(5);
+    if (error || !Array.isArray(data)) return DEFAULT_PROTEIN_GOAL;
+    for (const row of data as Array<{ parsed: Record<string, unknown> | null }>) {
+      const p = row.parsed;
+      if (!p || p["kind"] !== "goal" || p["voided"] === true) continue;
+      const grams = Number(p["grams"]);
+      if (Number.isFinite(grams) && grams > 0 && grams <= 500) return grams;
+    }
+  } catch {
+    // fall through to the default goal
+  }
+  return DEFAULT_PROTEIN_GOAL;
 }

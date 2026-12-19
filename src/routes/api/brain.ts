@@ -28,6 +28,12 @@ function getClientIp(request: Request): string {
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
+// Testers without a demoId get a per-visitor bucket, so one person's WEEK never counts another's sets.
+function demoSenderKey(demoId: unknown, ip: string): string | undefined {
+  if (typeof demoId === "string" && demoId.trim()) return demoId;
+  return ip !== "unknown" ? `ip:${ip}` : undefined;
+}
+
 export async function handleBrainPost(
   { request }: { request: Request },
   db?: SupabaseClient,
@@ -58,7 +64,7 @@ export async function handleBrainPost(
   }
   const result = await withTurnDeadline(
     processSpotterTurn({
-      senderHash: hashDemoSender(typeof demoId === "string" ? demoId : undefined),
+      senderHash: hashDemoSender(demoSenderKey(demoId, getClientIp(request))),
       text,
       db: client,
     }),

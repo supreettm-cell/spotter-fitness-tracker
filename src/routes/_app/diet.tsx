@@ -39,9 +39,9 @@ export const Route = createFileRoute("/_app/diet")({
 });
 
 const mealSchema = z.object({
-  meal_name: z.string().trim().min(1, "Add a meal name").max(80),
-  protein_grams: z.coerce.number().min(0, "Protein can't be negative").max(500).transform((n) => Math.round(n)),
-  calories: z.coerce.number().min(0, "Calories can't be negative").max(10000).transform((n) => Math.round(n)),
+  meal_name: z.string().trim().min(1, "Add a meal name").max(80, "Keep the meal name under 80 characters"),
+  protein_grams: z.coerce.number().min(0, "Protein can't be negative").max(500, "Protein maxes out at 500g per meal").transform((n) => Math.round(n)),
+  calories: z.coerce.number().min(0, "Calories can't be negative").max(10000, "Calories max out at 10,000 per meal").transform((n) => Math.round(n)),
 });
 const goalSchema = z.coerce.number().min(1, "Goal must be at least 1g").max(1000, "That's a lot of protein").transform((n) => Math.round(n));
 

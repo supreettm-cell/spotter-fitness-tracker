@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Dumbbell, Minus, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { LinkTextsButton } from "@/components/link-texts-button";
@@ -94,7 +94,10 @@ function LogPage() {
   });
   const planned = planDay !== undefined ? plan?.days[planDay] : undefined;
 
+  const endingSessionRef = useRef(false);
+
   useEffect(() => {
+    if (endingSessionRef.current) return;
     if (!ready || planDay === undefined || !plan || !planned) return;
     if (
       activeSession &&
@@ -116,10 +119,17 @@ function LogPage() {
     );
   }, [ready, planDay, plan, planned, activeSession, user?.id]);
 
-  function endActiveSession(action: "finish" | "discard") {
-    clearActiveWorkoutSession(user?.id);
-    toast.success(action === "finish" ? "Workout finished!" : "Workout discarded");
-    void navigate({ to: "/log", search: {}, replace: true });
+  // Drop ?planDay first, then clear the session: clearing while the URL still
+  // carries planDay made the effect above start the same workout again.
+  async function endActiveSession(action: "finish" | "discard") {
+    endingSessionRef.current = true;
+    try {
+      await navigate({ to: "/log", search: {}, replace: true });
+      clearActiveWorkoutSession(user?.id);
+      toast.success(action === "finish" ? "Workout finished!" : "Workout discarded");
+    } finally {
+      endingSessionRef.current = false;
+    }
   }
 
   function toggleExercise(name: string) {

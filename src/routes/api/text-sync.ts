@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getTextSupabaseClient } from "@/lib/text-supabase.server";
-import { logTextDbError } from "@/lib/text-turns";
+import { DEMO_SENDER_HASH, logTextDbError } from "@/lib/text-turns";
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
@@ -67,7 +67,7 @@ export async function handleTextSyncGet(
   }
 
   const phoneHash = (user as { phone_hash?: string } | null)?.phone_hash;
-  if (!phoneHash || phoneHash.startsWith("u_demo")) {
+  if (!phoneHash || phoneHash === DEMO_SENDER_HASH) {
     return Response.json({ error: "Unknown link code" }, { status: 404 });
   }
 

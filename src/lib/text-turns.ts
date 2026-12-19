@@ -423,8 +423,26 @@ export async function processSpotterTurn(input: ProcessTurnInput): Promise<Proce
   }
 
   if (parsed.kind === "start" || parsed.kind === "link") {
-    if (isDemoSender) {
+    // The shared demo bucket (no demoId, no IP) can never link: everyone would see each other's logs.
+    // A per-visitor web tester (u_demo_<hmac>) gets its own code so its logs reach the app.
+    if (input.senderHash === DEMO_SENDER_HASH) {
       finalReply = "Texting links to your phone. Text START to +1 620 683 9270.";
+    } else if (isDemoSender) {
+      const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
+      if (userErr || !code) {
+        logTextDbError("text_users.link_code", userErr);
+        saved = false;
+        finalReply = "Sorry, couldn't link this browser to the app right now. Please try again.";
+      } else {
+        finalReply =
+          parsed.kind === "start"
+            ? `Hey, I'm Spotter, your gym buddy. Text me what you did:\n` +
+              `- squat 3x8 50kg (or one set: squat 50kg x8)\n` +
+              `- chicken biryani 30p 700cal\n` +
+              `Text TODAY, PROTEIN or LAST squat anytime.\n` +
+              `This browser is linked (code ${code}): tap Open app to see everything you log here.`
+            : `Your link code: ${code}. This browser is already linked: tap Open app to see everything you log here.`;
+      }
     } else if (parsed.kind === "start") {
       const { code, error: userErr } = await ensureLinkCode(input.db, input.senderHash);
       if (userErr || !code) {

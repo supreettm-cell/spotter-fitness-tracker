@@ -61,7 +61,7 @@ App (/log, /diet, /progress, /plan) ◄─────────────�
 - **v3:** Progress charts and per-set logger
 - **v4:** Public landing page, Text `START`, and rest timer
 - **v5:** Linq texting backend, natural-language & Gemini AI replies, text-to-app sync, custom plans, exercise library, and QA fixes
-
+- **v6:** AI question routing with fallback, sign-in and guest upgrade fixes, mixed workout + food texts, protein GOAL sync, deploy fixes
 ## Tools & AI used
 
 Lovable · Antigravity · ChatGPT · Hark · Gemini API · Linq · Supabase · Vercel

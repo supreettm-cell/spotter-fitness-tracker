@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, MessageSquare, Send, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,6 +73,20 @@ function WebTester() {
   const [text, setText] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sending, setSending] = useState(false);
+
+  // Link this browser as soon as the tester shows, so Open app syncs even if tapped right after a send.
+  useEffect(() => {
+    try {
+      let demoId = localStorage.getItem("spotter_demo_id") ?? "";
+      if (!demoId) {
+        demoId = crypto.randomUUID();
+        localStorage.setItem("spotter_demo_id", demoId);
+      }
+      void ensureTesterLinked(demoId);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   async function send(event: FormEvent) {
     event.preventDefault();

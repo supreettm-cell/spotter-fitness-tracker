@@ -65,7 +65,7 @@ function Page() {
                 <LineChart data={liftData} margin={{ left: -16, right: 8, top: 8 }}>
                   <CartesianGrid stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="label" {...axis} />
-                  <YAxis {...axis} unit=" kg" width={64} />
+                  <YAxis {...axis} unit=" kg" width={80} />
                   <Tooltip {...tooltip} formatter={(v) => [`${v} kg`, "Top weight"]} />
                   <Line isAnimationActive={false} type="monotone" dataKey="weight" stroke="#84CC16" strokeWidth={3} dot={{ r: 4, fill: "#84CC16" }} />
                 </LineChart>
@@ -99,7 +99,7 @@ function WeekChart({ title, data, dataKey, unit, goal }: { title: string; data: 
               <XAxis dataKey="label" {...axis} />
               <YAxis
                 {...axis}
-                width={64}
+                width={80}
                 tickFormatter={(v) => `${v} ${unit}`}
                 {...(minMax ? { domain: [0, (max: number) => Math.max(max, minMax)] as [number, (max: number) => number] } : {})}
               />

@@ -4,6 +4,7 @@ import { ArrowRight, MessageSquare, Send, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { buildSmsStartHref, getLinqPhoneNumber } from "@/lib/sms";
+import { getSavedLinkCode, saveLinkCode } from "@/lib/text-sync";
 
 const TITLE = "Spotter — Your gym buddy. Just text.";
 const DESCRIPTION =
@@ -29,6 +30,45 @@ const BRAIN_ERROR = "Spotter's brain is warming up, try again in a minute.";
 
 type Turn = { from: "me" | "spotter"; text: string };
 
+const LINK_CODE_IN_REPLY = /\bcode:? ([A-Z2-9]{6})\b/;
+
+async function askBrain(text: string, demoId: string): Promise<string | null> {
+  const response = await fetch("/api/brain", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, ...(demoId ? { demoId } : {}) }),
+  });
+  if (!response.ok) return null;
+  const data: unknown = await response.json();
+  if (typeof data === "object" && data !== null && "reply" in data && typeof data.reply === "string" && data.reply.trim()) {
+    return data.reply;
+  }
+  return null;
+}
+
+// Links this browser's tester profile to the app, so /log pulls in what was sent here.
+function rememberLinkCode(reply: string): boolean {
+  const match = LINK_CODE_IN_REPLY.exec(reply);
+  if (!match?.[1]) return false;
+  try {
+    saveLinkCode(match[1]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureTesterLinked(demoId: string): Promise<void> {
+  if (!demoId) return;
+  try {
+    if (getSavedLinkCode()) return;
+    const reply = await askBrain("LINK", demoId);
+    if (reply) rememberLinkCode(reply);
+  } catch {
+    // Linking is best effort; the tester still answers.
+  }
+}
+
 function WebTester() {
   const [text, setText] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -53,16 +93,10 @@ function WebTester() {
       } catch {
         // ignore storage errors
       }
-      const response = await fetch("/api/brain", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: message, ...(demoId ? { demoId } : {}) }),
-      });
-      if (response.ok) {
-        const data: unknown = await response.json();
-        if (typeof data === "object" && data !== null && "reply" in data && typeof data.reply === "string" && data.reply.trim()) {
-          reply = data.reply;
-        }
+      const answer = await askBrain(message, demoId);
+      if (answer) {
+        reply = answer;
+        if (!rememberLinkCode(answer)) void ensureTesterLinked(demoId);
       }
     } catch {
       // Network or parsing failure: the warming-up message below is shown.
@@ -76,6 +110,9 @@ function WebTester() {
       <h2 id="tester-heading" className="text-sm font-bold text-foreground">
         No US number? Try Spotter here
       </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        What you log here shows up when you tap Open app on this browser.
+      </p>
       {turns.length > 0 && (
         <ul aria-live="polite" className="mt-3 space-y-2">
           {turns.map((turn, index) => (
